@@ -6,7 +6,7 @@ this deploy about to ship less site than is already live? Every rule has a reaso
 when something would block the next publish.
 
 [![ci](https://github.com/csmoya/open-harness-GEO/actions/workflows/ci.yml/badge.svg)](https://github.com/csmoya/open-harness-GEO/actions/workflows/ci.yml)
-![python](https://img.shields.io/badge/python-3.9%2B%20·%20stdlib%20only-blue)
+![python](https://img.shields.io/badge/python-3.10%2B%20·%20stdlib%20only-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ---
@@ -41,7 +41,7 @@ Each rule, its default level, its reason and its source (Google's documentation 
 
 ## Quick start
 
-Python 3.9+ and nothing else.
+Python 3.10+ and nothing else.
 
 ```bash
 git clone https://github.com/csmoya/open-harness-GEO && cd open-harness-GEO
