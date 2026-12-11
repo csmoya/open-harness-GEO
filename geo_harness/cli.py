@@ -128,7 +128,7 @@ def cmd_panel(args) -> int:
     if args.action == "summary":
         rows = panel.answered(rows)
         if not rows:
-            print("No answered rows (mentions must be 0 or 1).")
+            print("No answered rows (mentions or cites must be 0 or 1).")
             return 1
         print(panel.format_summary(rows, cfg["own_domains"]))
         return 0

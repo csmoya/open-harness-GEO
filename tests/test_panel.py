@@ -57,7 +57,14 @@ class Summary(unittest.TestCase):
         self.assertEqual(out[("b", "base")]["cites"], 1)
 
     def test_answered_drops_blank_rows(self):
-        self.assertEqual(len(panel.answered([row(), row(mentions="")])), 1)
+        self.assertEqual(len(panel.answered([row(), row(mentions="", cites="")])), 1)
+
+    def test_partial_labels_use_separate_denominators(self):
+        rows = panel.answered([row(cites=""), row(mentions="", cites="0"), row()])
+        result, = panel.summary(rows)
+        self.assertEqual((result["n"], result["n_mentions"], result["n_cites"]), (3, 2, 2))
+        self.assertEqual(result["ci_cites"], panel.wilson(0, 2))
+        self.assertIn("cites 0/0, 1 pending", panel.format_summary([row(cites="")]))
 
     def test_sources_counted_once_per_answer_and_own_domain_excluded(self):
         rows = [row(sources="https://www.wiki.test/a;https://wiki.test/b;https://example.com/x"),

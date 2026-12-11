@@ -80,7 +80,7 @@ def _prompts(cfg: dict, variant: str) -> List[Tuple[str, str]]:
 
 
 def answered(rows: Iterable[dict]) -> List[dict]:
-    return [r for r in rows if r.get("mentions") in ("0", "1")]
+    return [r for r in rows if any(r.get(k) in ("0", "1") for k in ("mentions", "cites"))]
 
 
 def summary(rows: List[dict]) -> List[dict]:
@@ -91,11 +91,13 @@ def summary(rows: List[dict]) -> List[dict]:
     out = []
     for (engine, variant), rs in sorted(groups.items()):
         n = len(rs)
+        n_mentions = sum(row.get("mentions") in ("0", "1") for row in rs)
+        n_cites = sum(row.get("cites") in ("0", "1") for row in rs)
         mentions = sum(r.get("mentions") == "1" for r in rs)
         cites = sum(r.get("cites") == "1" for r in rs)
         out.append({
-            "engine": engine, "variant": variant, "n": n, "mentions": mentions, "cites": cites,
-            "ci_mentions": wilson(mentions, n), "ci_cites": wilson(cites, n),
+            "engine": engine, "variant": variant, "n": n, "mentions": mentions, "n_mentions": n_mentions, "cites": cites, "n_cites": n_cites,
+            "ci_mentions": wilson(mentions, n_mentions), "ci_cites": wilson(cites, n_cites),
             "brands": Counter(b for r in rs for b in split_list(r.get("brands"))).most_common(8),
             "accuracy": dict(Counter(r["accuracy"] for r in rs if r.get("accuracy"))),
         })
@@ -144,10 +146,14 @@ def read_csv(path) -> List[dict]:
 def format_summary(rows: List[dict], own_domains=()) -> str:
     lines = []
     for s in summary(rows):
-        lo, hi = s["ci_mentions"]
-        clo, chi = s["ci_cites"]
-        lines.append(f"{s['engine']:<12}{s['variant']:<10} n={s['n']:<3} mentions {s['mentions']}/{s['n']} "
-                     f"(95% CI {lo:.0%}-{hi:.0%})  cites {s['cites']}/{s['n']} (95% CI {clo:.0%}-{chi:.0%})")
+        parts = []
+        for field in ("mentions", "cites"):
+            scored = s["n_" + field]
+            pending = s["n"] - scored
+            lo, hi = s["ci_" + field]
+            interval = f" (95% CI {lo:.0%}-{hi:.0%})" if scored else ""
+            parts.append(f"{field} {s[field]}/{scored}{interval}, {pending} pending")
+        lines.append(f"{s['engine']:<12}{s['variant']:<10} n={s['n']:<3} " + "  ".join(parts))
         if s["accuracy"]:
             lines.append(f"    brand accuracy: {s['accuracy']}")
     lines.append("\nMost cited sources (answers citing them):")

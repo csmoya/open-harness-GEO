@@ -84,3 +84,5 @@ comparable.
 | `refreshes.control_days` | `90` | Controls are frozen this long |
 | `refreshes.min_impressions` | `30` | Below this in any window, a result is flagged as noise |
 | `refreshes.substantial_change` | `0.30` | Word-count change from which a refresh counts as substantial |
+
+G3 falls back to the live sitemap when the configured inventory contains no paths. For a first publication with an empty inventory, set `rules.G3.first_publish` to `true`. Remove this setting after publishing.

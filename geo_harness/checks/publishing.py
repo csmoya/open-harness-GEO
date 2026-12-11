@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from typing import List, Optional, Set
 
 from ..core import Context, Issue, summarize
@@ -65,5 +66,21 @@ def no_page_disappears(ctx: Context) -> List[Issue]:
     live = read_inventory(ctx)
     if live is None:
         return [Issue("no inventory configured (rules.G3.inventory): cannot tell what is live today")]
+    if not live:
+        if ctx.params("G3").get("first_publish") is True:
+            return []
+        if ctx.fetch:
+            origin = ctx.config.site_url.rstrip("/")
+            try:
+                root = ET.fromstring(ctx.fetch(origin + "/sitemap.xml"))
+                if root.tag.split("}")[-1] == "urlset":
+                    for loc in root.findall("{*}url/{*}loc"):
+                        url = (loc.text or "").strip()
+                        if url == origin or url.startswith(origin + "/"):
+                            live.add(url[len(origin):] or "/")
+            except (RuntimeError, OSError, ET.ParseError):
+                pass
+        if not live:
+            return [Issue("empty inventory and no usable live sitemap; cannot verify published pages")]
     gone = sorted(live - set(ctx.site.pages))
     return summarize([f"would 404: {u}" for u in gone])

@@ -58,6 +58,15 @@ class NoPageDisappears(SiteCase, unittest.TestCase):
     def test_no_inventory_configured_is_an_issue(self):
         self.assertIn("no inventory", publishing.no_page_disappears(self.ctx({"index.html": page()}))[0].message)
 
+    def test_empty_inventory_requires_live_evidence(self):
+        cfg = self.cfg("live.txt")
+        files = {"index.html": page(), "live.txt": ""}
+        ctx = self.ctx(files, cfg, fetch=lambda url: sitemap("/", "/old/"))
+        self.assertEqual([i.message for i in publishing.no_page_disappears(ctx)], ["would 404: /old/"])
+        self.assertTrue(publishing.no_page_disappears(self.ctx(files, cfg, fetch=lambda url: "<html/>")))
+        cfg["rules"]["G3"]["first_publish"] = True
+        self.assertEqual(publishing.no_page_disappears(self.ctx(files, cfg)), [])
+
     def test_missing_inventory_file_raises(self):
         with self.assertRaises(FileNotFoundError):
             publishing.no_page_disappears(self.ctx({"index.html": page()}, self.cfg("nope.txt")))
