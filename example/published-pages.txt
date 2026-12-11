@@ -1,0 +1,9 @@
+/
+/about/ada-park/
+/guides/
+/guides/export-notes-as-markdown-files/
+/guides/export-notes-to-markdown/
+/guides/old-pricing-plans/
+/guides/sync-notes-between-devices/
+/guides/encrypt-your-notes/
+/guides/what-is-a-backlink-graph/

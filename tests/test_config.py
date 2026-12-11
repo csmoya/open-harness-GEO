@@ -1,0 +1,52 @@
+import json
+import unittest
+
+from geo_harness.config import Config, ConfigError, deep_merge, find_config, load
+from tests.helpers import SiteCase
+
+
+class ConfigTests(SiteCase, unittest.TestCase):
+    def test_deep_merge_keeps_defaults(self):
+        out = deep_merge({"a": {"x": 1, "y": 2}, "b": 1}, {"a": {"y": 3}})
+        self.assertEqual(out, {"a": {"x": 1, "y": 3}, "b": 1})
+
+    def test_rule_override_keeps_default_params(self):
+        c = Config({"rules": {"R10": {"level": "warn"}}})
+        self.assertEqual(c.rule("R10"), {"level": "warn", "min_words": 100})
+
+    def test_bad_level(self):
+        with self.assertRaises(ConfigError):
+            Config({"rules": {"R1": {"level": "maybe"}}})
+
+    def test_bad_url(self):
+        with self.assertRaises(ConfigError):
+            Config({"site": {"url": "example.com"}})
+
+    def test_unknown_rule_is_off(self):
+        self.assertEqual(Config().level("Z9"), "off")
+
+    def test_guides_and_languages(self):
+        c = Config({"guides": [{"prefix": "/guides/", "lang": "en"}, {"prefix": "/guias/", "lang": "es"}]})
+        self.assertTrue(c.is_guide("/guias/x/"))
+        self.assertFalse(c.is_guide("/guias/"))
+        self.assertEqual(c.lang_of("/guias/x/"), "es")
+        self.assertIsNone(c.lang_of("/blog/x/"))
+
+    def test_find_and_load_relative_paths(self):
+        root = self.site_dir({"geo.json": json.dumps({"_note": "ignored", "site": {"url": "https://a.test/"}}),
+                              "site/index.html": "<h1>x</h1>"})
+        path = find_config(root / "site")
+        self.assertEqual(path, root / "geo.json")
+        c = load(path)
+        self.assertEqual(c.site_url, "https://a.test")
+        self.assertEqual(c.path("inv.txt"), root.resolve() / "inv.txt")
+        self.assertNotIn("_note", c.data)
+
+    def test_invalid_json(self):
+        root = self.site_dir({"geo.json": "{"})
+        with self.assertRaises(ConfigError):
+            load(root / "geo.json")
+
+
+if __name__ == "__main__":
+    unittest.main()

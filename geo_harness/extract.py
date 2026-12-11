@@ -1,0 +1,204 @@
+"""One pass over a page's HTML that collects everything the checks need.
+
+Built on the standard library's HTMLParser instead of regexes so that nesting is respected:
+a link inside a <nav> inside an <article> is navigation, not prose.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import List, Optional, Tuple
+
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+        "param", "source", "track", "wbr"}
+HIDDEN = {"script", "style", "svg", "noscript", "template"}
+CHROME = {"nav", "header", "footer", "aside"}
+ROBOTS_NAMES = {"robots", "googlebot"}
+
+
+@dataclass
+class PageData:
+    """What a page says, as plain data."""
+    title: str = ""
+    h1: List[str] = field(default_factory=list)
+    robots: List[str] = field(default_factory=list)
+    has_data_nosnippet: bool = False
+    images_without_alt: int = 0
+    jsonld: List[dict] = field(default_factory=list)
+    text: str = ""
+    prose_text: str = ""
+    prose_links: List[str] = field(default_factory=list)
+    anchors: List[Tuple[str, str]] = field(default_factory=list)
+    first_paragraph: Optional[Tuple[str, str]] = None  # (class attribute, text) of the first <p> after the h1
+
+    @property
+    def robots_directives(self) -> str:
+        return ", ".join(self.robots)
+
+    @property
+    def indexable(self) -> bool:
+        return "noindex" not in self.robots_directives
+
+
+@dataclass
+class _Frame:
+    tag: str
+    hidden: bool = False
+    chrome: bool = False
+    article: bool = False
+    main: bool = False
+
+
+class _Extractor(HTMLParser):
+    def __init__(self, ignore_classes):
+        super().__init__(convert_charrefs=True)
+        self.ignore_classes = set(ignore_classes)
+        self.d = PageData()
+        self.stack: List[_Frame] = []
+        self._text, self._title, self._h1 = [], [], None
+        self._article_text, self._main_text = [], []
+        self._article_links, self._main_links = [], []
+        self._saw_article = False
+        self._jsonld = None
+        self._h1_done = False
+        self._para = None  # (class, [text]) while capturing the first paragraph
+
+    # --- state derived from the open elements -------------------------------------------
+    def _any(self, flag):
+        return any(getattr(f, flag) for f in self.stack)
+
+    def _in(self, tag):
+        return any(f.tag == tag for f in self.stack)
+
+    # --- parser callbacks ---------------------------------------------------------------
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        self._collect_attributes(tag, a)
+        if tag in VOID:
+            return
+        if self._para is not None and tag == "p":
+            self._finish_paragraph()
+        classes = set(a.get("class", "").split())
+        frame = _Frame(tag, hidden=tag in HIDDEN,
+                       chrome=tag in CHROME or bool(classes & self.ignore_classes),
+                       article=tag == "article", main=tag == "main")
+        if tag == "article":
+            self._saw_article = True
+        if tag == "script" and "ld+json" in a.get("type", "").lower():
+            self._jsonld = []
+        if tag == "h1" and self._h1 is None and not self._any("hidden"):
+            self._h1 = []
+        if tag == "p" and self._h1_done and self.d.first_paragraph is None and self._para is None \
+                and not self._any("hidden"):
+            self._para = (a.get("class", ""), [])
+        self.stack.append(frame)
+
+    def _collect_attributes(self, tag, a):
+        if "data-nosnippet" in a:
+            self.d.has_data_nosnippet = True
+        if tag == "meta" and a.get("name", "").lower() in ROBOTS_NAMES:
+            self.d.robots.append(a.get("content", "").lower())
+        elif tag == "img" and "alt" not in a:
+            self.d.images_without_alt += 1
+        elif tag == "a" and a.get("href"):
+            href = a["href"]
+            self.d.anchors.append((href, a.get("rel", "").lower()))
+            if not self._any("hidden") and not self._any("chrome"):
+                if self._any("article"):
+                    self._article_links.append(href)
+                if self._any("main"):
+                    self._main_links.append(href)
+
+    def handle_endtag(self, tag):
+        if tag in VOID or not self._in(tag):
+            return
+        while self.stack:
+            frame = self.stack.pop()
+            self._close(frame.tag)
+            if frame.tag == tag:
+                break
+
+    def _close(self, tag):
+        if tag == "script" and self._jsonld is not None:
+            self._add_jsonld("".join(self._jsonld))
+            self._jsonld = None
+        elif tag == "title" and not self.d.title:
+            self.d.title = _squash("".join(self._title))
+        elif tag == "h1" and self._h1 is not None:
+            self.d.h1.append(_squash("".join(self._h1)))
+            self._h1 = None
+            self._h1_done = True
+        elif tag == "p" and self._para is not None:
+            self._finish_paragraph()
+
+    def _finish_paragraph(self):
+        cls, parts = self._para
+        self.d.first_paragraph = (cls, _squash("".join(parts)))
+        self._para = None
+
+    def handle_data(self, data):
+        if self._jsonld is not None:
+            self._jsonld.append(data)
+            return
+        if self._in("title"):
+            self._title.append(data)
+            return
+        if self._any("hidden"):
+            return
+        self._text.append(data)
+        if self._h1 is not None:
+            self._h1.append(data)
+        if self._para is not None:
+            self._para[1].append(data)
+        if not self._any("chrome"):
+            if self._any("article"):
+                self._article_text.append(data)
+            if self._any("main"):
+                self._main_text.append(data)
+
+    def _add_jsonld(self, raw):
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            return
+        self.d.jsonld.extend(_flatten_jsonld(obj))
+
+    def result(self) -> PageData:
+        if self._para is not None:
+            self._finish_paragraph()
+        self.d.text = _squash(" ".join(self._text))
+        prose = self._article_text if self._saw_article else self._main_text
+        self.d.prose_text = _squash(" ".join(prose))
+        self.d.prose_links = self._article_links if self._saw_article else self._main_links
+        return self.d
+
+
+def _flatten_jsonld(obj):
+    if isinstance(obj, list):
+        return [o for x in obj for o in _flatten_jsonld(x)]
+    if isinstance(obj, dict) and isinstance(obj.get("@graph"), list):
+        return _flatten_jsonld(obj["@graph"])
+    return [obj] if isinstance(obj, dict) else []
+
+
+def _squash(s):
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def extract(html: str, ignore_classes=()) -> PageData:
+    """Parse `html` once. Links and text inside elements with a class in `ignore_classes` are not prose."""
+    p = _Extractor(ignore_classes)
+    p.feed(html)
+    p.close()
+    return p.result()
+
+
+def types_of(obj: dict) -> set:
+    t = obj.get("@type")
+    return set(t) if isinstance(t, list) else {t}
+
+
+def words(text: str) -> List[str]:
+    return re.findall(r"\w+", text)

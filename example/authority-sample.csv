@@ -1,0 +1,5 @@
+domain,score,date,role,source
+example.com,21,2026-12-11,own,any-metric
+quillpad.example,48,2026-12-11,leader,any-metric
+papertrail.example,39,2026-12-11,leader,any-metric
+notes-review.example,55,2026-12-11,leader,any-metric

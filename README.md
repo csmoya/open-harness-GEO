@@ -1,1 +1,233 @@
 # open-harness-GEO
+
+**A test suite for being cited by AI search.** It is a zero-dependency Python harness that checks a static
+website before every publish: can answer engines and agents read it, quote it, attribute it and date it, and is
+this deploy about to ship less site than is already live? Every rule has a reason and a level, and the run exits 1
+when something would block the next publish.
+
+[![ci](https://github.com/csmoya/open-harness-GEO/actions/workflows/ci.yml/badge.svg)](https://github.com/csmoya/open-harness-GEO/actions/workflows/ci.yml)
+![python](https://img.shields.io/badge/python-3.9%2B%20·%20stdlib%20only-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+
+---
+
+## Why
+
+GEO (generative engine optimization) is mostly advice. Most of it is untestable, and the part that is testable
+breaks without anyone noticing. A template change adds `nosnippet` and a page can no longer be quoted in an AI
+answer. A deploy from an old branch removes `llms.txt`. A sitemap `lastmod` stops following the page. A CDN rule
+starts serving OAI-SearchBot a "verify you are human" page. Nothing looks broken to a person, so nothing gets fixed.
+
+This harness treats those things the way a test suite treats code: **what is already true must stay true, and a
+machine checks it on every publish.** What a machine cannot check (a Search Console setting, whether an answer is
+good) stays on a manual list and the harness does not pretend otherwise.
+
+It grew out of the harness I run before every publish of a real product site with about a hundred guides in two
+languages. This repo is the engine without the site: everything site-specific moved to one config file.
+
+## What it does
+
+| Group | Rules | In one line |
+|---|---|---|
+| Discovery files | R1-R8 | `robots.txt` with Content-Signal and Sitemap, `llms.txt` that disambiguates look-alike brands, `agents.md`, `auth.md`, AI catalog, MCP server card, Markdown mirror, a search index that is not stale |
+| Pages | R9-R15 | Snippet-eligible, real text (h1, words, alt), visible and linked authorship, honest dates that match the sitemap, prose links into every guide, answer-first openings, an Organization with `sameAs` |
+| Publish gates | G1-G3 | Sitemap equals the pages on disk, no noindex in the sitemap, **no live page disappears** |
+| Content | T1, T2, C1 | Titles that contain the query, no two guides competing for one search, sub-question coverage per topic |
+| Live | `bots`, `profiles` | Answer-engine bots get the same page a browser gets; external profiles name the brand and link back |
+| Measurement | `panel`, `refresh` | An AI-answer panel with Wilson intervals and cited sources; content refreshes measured against a control group |
+
+Each rule, its default level, its reason and its source (Google's documentation where there is one) is in
+[`docs/rules.md`](docs/rules.md). The config schema is in [`docs/config.md`](docs/config.md).
+
+## Quick start
+
+Python 3.9+ and nothing else.
+
+```bash
+git clone https://github.com/csmoya/open-harness-GEO && cd open-harness-GEO
+
+python3 -m geo_harness check example/site      # the dashboard: exits 1 if anything blocks
+python3 -m geo_harness rules                   # every rule and its level
+python3 -m unittest discover -s tests          # 177 tests, no network
+```
+
+The example is **Acme Notes**, a made-up note-taking app on `example.com` with five guides, each built to pass or
+fail something on purpose (see [`example/README.md`](example/README.md)). Real output:
+
+```text
+geo-harness · Acme Notes · example/site · 2026-12-11
+
+  ok    R1   robots.txt declares Content-Signal and the sitemap
+  ok    R2   llms.txt names the brand and disambiguates look-alikes
+  ok    R7   Markdown mirror (index.md) for agents
+  FAIL  R8   search index for agents is present and fresh
+              search-index.json is stale: 1 page(s) missing, e.g. /guides/what-is-a-backlink-graph/
+  FAIL  R9   no indexable page blocks snippets
+              /guides/encrypt-your-notes/ (blocks snippets)
+  FAIL  R10  content is text: h1, enough words, alt on every img
+              /guides/encrypt-your-notes/ (1 img without alt)
+  FAIL  R11  articles name and link their author
+              /guides/encrypt-your-notes/ (no byline link to /about/ada-park/)
+  FAIL  R12  honest dates; sitemap lastmod = dateModified
+              /guides/sync-notes-between-devices/ (sitemap lastmod 2026-10-02 != dateModified 2026-11-28)
+  warn  R13  each guide gets enough prose links from other pages
+              /guides/encrypt-your-notes/ gets 0 prose link(s), minimum 2
+              /guides/export-notes-as-markdown-files/ gets 1 prose link(s), minimum 2
+  warn  R14  each guide opens with a short answer
+              /guides/sync-notes-between-devices/ (first paragraph lacks class 'answer', first sentence has 43 words, max 35, opens with filler)
+  warn  R15  home page declares the Organization with sameAs
+              Organization has 2 sameAs link(s); target 4 (add real profiles only)
+  ok    G1   sitemap lists exactly the indexable pages on disk
+  ok    G2   no sitemap page carries noindex
+  FAIL  G3   no live page disappears with this publish
+              would 404: /guides/old-pricing-plans/
+  warn  T1   guide titles are short and contain the target query
+              /guides/encrypt-your-notes/ 'Encrypt your notes end to end on every device you own, step by step' (67 characters, max 60)
+  warn  T2   no two guides compete for the same search
+              /guides/export-notes-as-markdown-files/ <-> /guides/export-notes-to-markdown/: similarity 0.59 (shared: export markdown notes)
+  warn  C1   priority topics cover their sub-questions
+              getting notes out: nothing answers moving to another app
+
+BLOCKED: 6 blocking, 6 warning(s), 5 passed, 4 off
+```
+
+A page that is about to be published is held to the bar that old pages are only warned about:
+
+```text
+$ python3 -m geo_harness check example/site --only R13,T1,T2 --new /guides/export-notes-as-markdown-files/
+
+  FAIL  R13  each guide gets enough prose links from other pages
+              /guides/export-notes-as-markdown-files/ gets 1 prose link(s), minimum 2
+  ok    T1   guide titles are short and contain the target query
+  FAIL  T2   no two guides compete for the same search
+              /guides/export-notes-as-markdown-files/ <-> /guides/export-notes-to-markdown/: similarity 0.59 (shared: export markdown notes)
+```
+
+## Use it on your own site
+
+1. Build your site into a folder with any generator. The harness reads the output: one `index.html` per page.
+2. Copy [`example/geo.json`](example/geo.json) next to that folder and set `site`, `author`, `guides` and the rule
+   levels. Start with the rules you already pass as `block` and the rest as `warn`.
+3. After a good deploy, save what is live with `python3 -m geo_harness inventory public > published-pages.txt`, and
+   point `rules.G3.inventory` at that file (or at a URL where your deploy publishes it).
+4. Run `python3 -m geo_harness check public` before every deploy, in CI or in a pre-push hook. `--md dashboard.md`
+   also writes the dashboard as Markdown, and `--format json` prints it as JSON.
+5. Run the live checks on a schedule, not in the gate: `python3 -m geo_harness bots` and
+   `python3 -m geo_harness profiles public`.
+
+## How each gate works
+
+**Discovery (R1-R8).** These are file checks against the folder being published. R1 parses the `Content-Signal`
+line, accepts only `search`, `ai-input` and `ai-train` set to `yes` or `no`, and requires a `Sitemap:` on the site's
+own host. R2 requires the llms.txt H1 and makes the file name every look-alike listed in `site.confused_with`. R8 does
+more than check that the search index exists. An index that is missing a page on disk is stale, and a stale index
+answers confidently about an old site.
+
+**Pages (R9-R15).** Every page is parsed once with the standard library's `HTMLParser`, not with regexes, so nesting
+is respected: a link inside a `<nav>` inside an `<article>` is navigation. From that single pass the checks read the
+robots meta, the visible text (script, style and SVG excluded), images without `alt`, JSON-LD (including `@graph`),
+the first paragraph after the `h1`, and the prose links of the `<article>` (or `<main>`). Prose links leave out
+menus, footers, asides and blocks with an ignored class. R11 wants the author link in the body, because a footer link
+does not say who wrote this page. R14 measures the *first sentence*, not the paragraph (see the findings below).
+
+**Publish gates (G1-G3).** G1 compares the sitemap with the indexable pages on disk in both directions. G2 catches
+`noindex` pages in the sitemap. G3 compares what is about to be published with an inventory of what is live today,
+read from a file or a URL. It does not trust the local sitemap, because the local tree is exactly what might be
+stale.
+
+**Content (T1, T2, C1).** T1 normalizes accents, case and stopwords and checks that every content word of the target
+query is in the title. T2 weights each word of title, h1 and query by its inverse document frequency on the site, so
+the brand and the site's main topic count for little, and then compares pages pairwise with a weighted Jaccard
+score. Two pages only compete if they share a language and name the same entities, or if one names none. An identical
+target query or the same leading question ("Does X keep history?") blocks whatever the score. C1 matches regexes per
+sub-question against the prose of each topic's pages. It finds where there is nothing, not whether what is there is
+good.
+
+**Live (`bots`, `profiles`).** `bots` fetches each sample page, with a cache-busting parameter, as a browser and as
+OAI-SearchBot, Claude-SearchBot, PerplexityBot, Googlebot and bingbot. It fails on a different status, on a body
+under half the browser's (usually a challenge page), or when robots.txt disallows the path. Robots rules follow
+Google's precedence: the bot's own group beats `*`, the longest matching path wins, and Allow wins ties. `profiles`
+checks that each profile answers, names the brand, mentions the domain and links back. It records whether that link
+is `follow` or `nofollow` and cross-checks the profile list against the home page's `sameAs` in both directions.
+Sites that block bots are reported as "not checkable", never as failed.
+
+**Panel.** `panel template` writes an empty CSV of prompts × engines × repetitions × variants (base, brand and
+personas) to fill by hand or with an agent. `panel summary` gives mention and citation rates per engine with 95%
+Wilson intervals, brand accuracy (correct, confused, invented) and the domains cited most, which is your list of
+places to earn a mention. It refuses to call a trend before the series spans 30 days. `panel authority` compares your
+authority score with the median of the category leaders, using whatever metric you pick as long as it is the same one
+every time.
+
+**Refreshes.** `refresh register` records a page's word count before an edit and picks controls: pages in the same
+section with the closest baseline impressions, frozen while the experiment runs. `refresh close` classifies the edit
+as substantial or a touch-up by how much the word count changed. `refresh measure` reports the page's change in
+impressions minus the median change of its controls, and flags any window with too few impressions as noise.
+`refresh check` exits 1 if a page you are about to edit is frozen.
+
+## What I learned building it
+
+Most of these are things that went wrong first.
+
+- **The worst failure was invisible for a week.** A deploy launched from a worktree that held only part of the site
+  replaced the whole production site, and 23 indexed pages started returning 404. The CDN kept serving them from
+  cache, so every manual check looked fine. That is why G3 exists, why it compares against an inventory of what is
+  *live* instead of the local sitemap, and why every live check adds a cache-busting parameter.
+- **The gate was checking the wrong folder.** For a while the requirement checks ran on the source folder while the
+  deploy uploaded a separately assembled build folder. Everything passed on a tree that was not the one being
+  published. Now `check` takes the folder you are about to publish and nothing else.
+- **My first threshold was made up, and it overstated the problem fivefold.** The first answer-first rule measured
+  the whole opening paragraph against a 60-word limit and flagged 61 pages. What an AI answer lifts is the first
+  sentence. Measured that way, 12 pages were over 35 words, and the median was 17. The rule now measures the first
+  sentence, and it warns instead of blocking.
+- **Links that look like internal linking are not.** When I counted only links inside sentences, leaving out menus,
+  footers and the auto-generated "next guides" block, 33 of 79 guides had fewer than two. The guides already close to
+  page one were the worst linked. Hence R13. It blocks new guides only, because forcing a retrofit of 33 old ones
+  would have produced filler links, which defeats the point.
+- **Sitemaps drift quietly.** Six pages had a `lastmod` older than their `dateModified` after content edits that did
+  not regenerate the sitemap. Nothing errors when that happens; the crawler just learns to ignore your `lastmod`.
+  R12 requires them to be equal.
+- **A directory listing is a mention, not authority.** The largest directories in my niche link out with
+  `rel="nofollow"`. They are worth having for the entity (`sameAs`) and worthless as a ranking link. `profiles`
+  reports the `rel` of each link back so the difference is visible.
+- **Don't add requirements the source doesn't ask for.** Google's guidance on AI features does not ask for AI-content
+  labels, special structured data or "E-E-A-T" markup. Every page rule here traces back to something a search engine
+  documents or to a failure I actually had. Everything else stayed out.
+- **Small panels lie.** With a couple dozen prompts, visibility in AI answers swings from week to week far more than
+  any change I made. The panel reports intervals and will not call a trend before day 30. In the first baseline most
+  engines confused the brand with a similarly named site, which is why R2 makes `llms.txt` say what the site is not.
+- **A test that has never failed proves nothing.** Every rule has a passing and a failing case, and I seeded 20
+  hand-written mutants into the checks (off-by-one thresholds, inverted precedence, dropped exclusions). The suite
+  kills all 20. Three survived the first pass, and each one got the test it was missing.
+
+## Layout
+
+```text
+geo_harness/
+  cli.py              commands: check, inventory, rules, bots, profiles, panel, refresh
+  config.py           geo.json defaults, merge and validation
+  extract.py          one-pass HTML extraction (stdlib HTMLParser)
+  site.py             the site on disk: one page per index.html
+  rules.py            rule registry and runner
+  report.py           text, Markdown and JSON dashboards
+  checks/             discovery (R1-R8), pages (R9-R15), publishing (G1-G3),
+                      titles (T1), cannibalization (T2), coverage (C1)
+  live/               http (the only network code), bots, profiles
+  panel.py            AI answer panel: template, Wilson intervals, sources, authority gap
+  refreshes.py        refreshes measured against a control group
+tests/                177 unittest tests on temporary fixtures; the network is always mocked
+example/              Acme Notes: a fictional site, its geo.json and sample panel data
+docs/                 rules.md (every rule, level, reason, source) and config.md (the schema)
+```
+
+## Out of scope, on purpose
+
+- **Anything that needs a vendor account.** Search Console settings, Bing Webmaster AI reports and third-party
+  agent-readiness scanners stay on the manual list. They are real signals, but a harness that needs credentials is a
+  harness nobody runs.
+- **Deploying and pinging.** The harness decides whether a publish should happen. It never publishes, and it never
+  calls IndexNow or a CDN API.
+- **Judging quality.** C1 finds gaps and T2 finds overlap. Whether a guide is good is a human call.
+
+## License
+
+MIT. Built by **Carlos Moya** ([@csmoya](https://github.com/csmoya)).

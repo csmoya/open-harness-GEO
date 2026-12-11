@@ -1,0 +1,65 @@
+{
+  "_about": "Config for the fictional Acme Notes site in example/site. Every key is documented in docs/config.md.",
+  "site": {
+    "url": "https://example.com",
+    "brand": "Acme Notes",
+    "confused_with": ["Acme Notebooks", "acmenotes.app"]
+  },
+  "author": {"name": "Ada Park", "page": "/about/ada-park/"},
+  "guides": [{"prefix": "/guides/", "lang": "en"}],
+  "title_suffix": " | Acme Notes",
+  "ignore_link_classes": ["related", "byline-nav"],
+  "target_queries": {
+    "/guides/export-notes-to-markdown/": "export notes to markdown",
+    "/guides/export-notes-as-markdown-files/": "export notes markdown files",
+    "/guides/sync-notes-between-devices/": "sync notes between devices",
+    "/guides/encrypt-your-notes/": "encrypt notes",
+    "/guides/what-is-a-backlink-graph/": "what is a backlink graph"
+  },
+  "entities": ["obsidian", "notion", "dropbox", "icloud"],
+  "reviewed_pairs": [],
+  "coverage": {
+    "getting notes out": {
+      "pages": ["/guides/export-notes-to-markdown/", "/guides/export-notes-as-markdown-files/"],
+      "subquestions": {
+        "how to": ["step", "settings"],
+        "cost": ["free", "price", "paid plan"],
+        "what is kept": ["keeps", "folder structure"],
+        "what is lost": ["stay in the app", "does not come out", "not included"],
+        "moving to another app": ["obsidian", "notion", "another app", "other editor"]
+      }
+    }
+  },
+  "rules": {
+    "R8": {"level": "block", "path": "search-index.json"},
+    "R14": {"level": "warn", "answer_class": "answer"},
+    "G3": {"level": "block", "inventory": "published-pages.txt"}
+  },
+  "live": {
+    "samples": ["/", "/guides/export-notes-to-markdown/", "/llms.txt"],
+    "extra_hosts": {},
+    "profiles": [
+      {"id": "social", "url": "https://example.org/@acmenotes", "type": "sameAs"},
+      {"id": "code", "url": "https://example.net/acme-notes", "type": "sameAs"}
+    ]
+  },
+  "panel": {
+    "engines": ["chatgpt", "perplexity", "gemini"],
+    "own_domains": ["example.com"],
+    "personas": {
+      "student": "I am a student and take notes in every class. ",
+      "developer": "I am a developer and keep my notes in git. "
+    },
+    "prompts": [
+      {"id": 1, "prompt": "Best note-taking app that stores notes as Markdown files"},
+      {"id": 2, "prompt": "How do I get my notes out of a note app without losing links?"},
+      {"id": 3, "prompt": "Note app with end-to-end encryption that still works offline"},
+      {"id": 4, "prompt": "Alternatives to proprietary note apps"}
+    ],
+    "brand_prompts": [
+      {"id": "b1", "prompt": "What is Acme Notes?"},
+      {"id": "b2", "prompt": "Is Acme Notes the same as Acme Notebooks?"}
+    ]
+  },
+  "refreshes": {"log": "refreshes.jsonl"}
+}

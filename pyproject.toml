@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geo-harness"
+version = "0.1.0"
+description = "Checks that keep a static website citable and readable by AI search engines and agents."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Carlos Moya"}]
+requires-python = ">=3.9"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Internet :: WWW/HTTP :: Site Management",
+]
+
+[project.scripts]
+geo-harness = "geo_harness.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["geo_harness*"]

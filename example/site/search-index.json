@@ -1,0 +1,32 @@
+{
+ "pages": [
+  {
+   "url": "/",
+   "title": "Plain-text notes that stay yours"
+  },
+  {
+   "url": "/about/ada-park/",
+   "title": "Ada Park"
+  },
+  {
+   "url": "/guides/",
+   "title": "Guides"
+  },
+  {
+   "url": "/guides/export-notes-to-markdown/",
+   "title": "Export notes to Markdown"
+  },
+  {
+   "url": "/guides/export-notes-as-markdown-files/",
+   "title": "How to export notes as Markdown files"
+  },
+  {
+   "url": "/guides/sync-notes-between-devices/",
+   "title": "Sync notes between devices"
+  },
+  {
+   "url": "/guides/encrypt-your-notes/",
+   "title": "Encrypt your notes"
+  }
+ ]
+}

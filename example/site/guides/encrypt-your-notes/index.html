@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Encrypt your notes end to end on every device you own, step by step | Acme Notes</title>
+<meta name="robots" content="max-snippet:0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="application/ld+json">{
+ "@context": "https://schema.org",
+ "@type": "Article",
+ "headline": "Can I encrypt my notes?",
+ "author": {
+  "@type": "Person",
+  "name": "Ada Park",
+  "url": "https://example.com/about/ada-park/"
+ },
+ "datePublished": "2026-08-01",
+ "dateModified": "2026-10-15",
+ "publisher": {
+  "@type": "Organization",
+  "name": "Acme Notes"
+ }
+}</script>
+</head>
+<body>
+<header><nav><a href="/">Acme Notes</a> <a href="/guides/">Guides</a> <a href="/about/ada-park/">About</a></nav></header>
+<main><article>
+<h1>Can I encrypt my notes?</h1>
+<p class="answer">Yes: turn on vault encryption in Settings and every note is encrypted on disk with a passphrase only you know.</p>
+<p class="byline">By Ada Park.</p>
+<img src="/img/encryption-settings.png">
+<p>Encryption happens before a note touches the synced folder, so the sync service only ever sees ciphertext. The
+cost is that other editors can no longer open the files directly: you trade the plain-text promise for privacy, and
+the app tells you so before you switch it on. If you forget the passphrase there is no recovery, by design, which is
+why the app asks you to export a recovery kit and print it.</p>
+<p>Search still works because the index is built locally after decryption and never leaves the device. Turning
+encryption off again decrypts every note back to plain Markdown in place.</p>
+</article></main>
+<footer><p>Acme Notes is a small note-taking app for people who write in plain text.</p>
+<nav><a href="/guides/">All guides</a> <a href="/guides/encrypt-your-notes/">Encryption</a> <a href="/about/ada-park/">Who writes this</a></nav></footer>
+</body>
+</html>

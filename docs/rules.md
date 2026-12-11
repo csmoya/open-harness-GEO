@@ -1,0 +1,71 @@
+# Rules
+
+Every rule has an id, a default level and a reason. Levels are set per site in `geo.json`
+(`"rules": {"R14": {"level": "block"}}`):
+
+- **block**: the rule fails the run (`check` exits 1). Use it for things that are already true and must stay true.
+- **warn**: reported, never fails the run. Use it for a bar the site does not meet everywhere yet.
+- **off**: not run. Rules R3 to R6 and R8 are off by default because not every site has agents, an MCP server or a
+  search index.
+
+Some issues are *advisory*: they warn even when their rule blocks (R15 below its target, T2 in its warning band, C1
+gaps). With `check --new PATH`, the page-quality rules (R13, T1, T2) judge only the new pages and block. Old pages
+below the bar are reported, new ones are not let in.
+
+## Discovery files (R1-R8)
+
+What crawlers and agents read before they read any page. Each file is cheap to add and easy to lose: a deploy from an
+old branch removes it and nothing visibly breaks.
+
+| Id | Default | What it checks | Why | Source |
+|---|---|---|---|---|
+| R1 | block | `robots.txt` has a `Content-Signal` line (`search`, `ai-input`, `ai-train` set to `yes`/`no`) and a `Sitemap:` on the site's host | Crawlers read the usage preference from robots.txt. Without the line they have no signal, and without the Sitemap line they have to guess the page list | [contentsignals.org](https://contentsignals.org/), [Google: sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) |
+| R2 | block | `llms.txt` starts with an H1, names the brand, names every look-alike in `site.confused_with`, plus any `must_contain` patterns | A model that confuses two similar names mixes their facts. Saying "this is not X" in the file agents read first is the cheapest fix | [llmstxt.org](https://llmstxt.org/) |
+| R3 | off | `agents.md` exists and matches `must_contain` | A literal instruction a user can paste into their assistant ("connect X to this assistant, then check it works") | |
+| R4 | off | `auth.md` exists and mentions OAuth (configurable) | Agents learn how to authenticate without parsing HTML | |
+| R5 | off | `.well-known/ai-catalog.json` is valid JSON, has entries, and every entry has `representativeQueries` | A catalog of resources for agents. An entry without example queries is hard to match to a question | |
+| R6 | off | `.well-known/mcp/server-card.json` is valid JSON and mentions `mcp_url` | MCP discovery without touching the HTML | |
+| R7 | block | `index.md` exists (the home page in Markdown); with `all_pages`, every page has one | Agents read Markdown more cheaply and more reliably than HTML | |
+| R8 | off | the search index (`path`) is valid JSON and lists every indexable page | An agent can search the whole site in one request. A stale index is worse than none: it answers confidently from an old site | |
+
+## Pages (R9-R15)
+
+What lets an AI search feature quote a page, attribute it and date it. R9 to R12 follow Google's guidance on AI
+features; R13 to R15 are habits that make a page and its publisher easy to pick as a source.
+
+| Id | Default | What it checks | Why | Source |
+|---|---|---|---|---|
+| R9 | block | No indexable page has `nosnippet`, `max-snippet:0` or a `data-nosnippet` attribute | Only pages that are indexed **and** snippet-eligible can be shown as a link in AI Overviews and AI Mode. One stray `nosnippet` in a template removes a page silently | [Google: AI features](https://developers.google.com/search/docs/appearance/ai-features), [robots meta tag](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) |
+| R10 | block | Every indexable page has an `h1`, at least `min_words` visible words (script, style, SVG excluded) and an `alt` attribute on every `<img>` (empty is fine for decoration) | Important content must be text, not only in images | [Google: AI features](https://developers.google.com/search/docs/appearance/ai-features), [image SEO](https://developers.google.com/search/docs/appearance/google-images) |
+| R11 | block | Every article (JSON-LD `Article`, `BlogPosting`, `TechArticle`, `NewsArticle`) has `author` in JSON-LD, the author's name visible, and a link to the author page **from the body** | Author and publisher data support trust. A link in the site footer does not say who wrote this page | [Google: article structured data](https://developers.google.com/search/docs/appearance/structured-data/article) |
+| R12 | block | `datePublished <= dateModified <= today`, and the sitemap `lastmod` equals `dateModified` | Dates should change only when content changes. A `lastmod` that does not follow the page ends up ignored | [Google: publication dates](https://developers.google.com/search/docs/appearance/publication-dates), [sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) |
+| R13 | warn | Each guide receives at least `min_inbound` links from the **prose** of other guides or articles. Menus, headers, footers, asides and blocks with a class in `ignore_link_classes` do not count | Internal links in sentences tell a crawler what a page is about. Auto-generated "related" blocks give every page the same links and carry no context | [Google: crawlable links](https://developers.google.com/search/docs/crawling-indexing/links-crawlable) |
+| R14 | warn | Each guide's first paragraph after the `h1`: its **first sentence** has at most `max_first_sentence_words` words, it does not open with filler ("welcome", "in this guide"...), and, if `answer_class` is set, it carries that class | AI answers lift passages, not pages, and the first sentence is what gets lifted | |
+| R15 | block | The home page JSON-LD has an `Organization` with at least `min_sameas` https `sameAs` links; advisory below `target_sameas` | "One name, one address": the site points at each of its own profiles and each profile points back, so an engine can tell they are one entity | [Google: organization structured data](https://developers.google.com/search/docs/appearance/structured-data/organization) |
+
+## Publish gates (G1-G3)
+
+They stop a deploy that would ship less site than is already live.
+
+| Id | Default | What it checks | Why | Source |
+|---|---|---|---|---|
+| G1 | block | The sitemap lists exactly the indexable pages on disk: nothing missing, nothing extra, no noindex page | A sitemap generated from a different tree than the one deployed is the first symptom of a bad build | |
+| G2 | block | No page in the sitemap carries `noindex` | Asking a crawler to index a page that says "do not index me" wastes the crawl and hides the mistake | |
+| G3 | block | Every path in the inventory of what is live today still exists in the folder being published | A deploy from a stale branch can replace a large site with a small one. A CDN keeps serving the old pages from cache for days, so nobody notices until they drop out of the index. Save `inventory` after every good deploy and point `inventory` at it (a file or a URL) | |
+
+## Content (T1, T2, C1)
+
+| Id | Default | What it checks | Why | Source |
+|---|---|---|---|---|
+| T1 | warn | Each guide's `<title>` (minus `title_suffix`) has at most `max_length` characters and contains every content word of its target query | The title is what people search for, short and up front. Search results cut long titles | [Google: title links](https://developers.google.com/search/docs/appearance/title-link) |
+| T2 | warn | No two guides compete for the same search: same target query, same leading question, or IDF-weighted similarity of title + h1 + query at or above `block_at` (advisory from `warn_at`) | Two near-identical pages split signals and make the engine pick one for you. Pages that name different entities, or are in different languages, do not compete. Reviewed pairs go in `reviewed_pairs` with a reason | |
+| C1 | warn | For each topic in `coverage`, every sub-question is answered somewhere in the prose of the topic's pages (any regex matches); a missing page is a hard error | AI search splits a question into several sub-questions and picks sources for each. A gap is a candidate page, not an obligation | |
+
+## Live checks (not part of `check`)
+
+They need the network, so they run on demand or on a schedule, never inside the offline gate.
+
+| Command | What it checks | Why |
+|---|---|---|
+| `bots` | Each sample page fetched as OAI-SearchBot, Claude-SearchBot, PerplexityBot, Googlebot and bingbot gets the same status as a browser and at least half its body, and robots.txt allows the path for that bot (Google's rule: the bot's own group wins, then the longest matching path, Allow on ties) | A CDN bot rule or a challenge page can lock answer engines out while humans see a perfectly working site |
+| `profiles` | Each external profile answers 200, names the brand, mentions the domain and links back (reports `rel` follow/nofollow); `sameAs` profiles match the home page's `sameAs` exactly; look-alike names are flagged as notes | Profiles that contradict each other or the site make the entity ambiguous. Sites that block bots (401, 403, 429, 999) are reported as not checkable, not as failures |

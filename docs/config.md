@@ -1,0 +1,86 @@
+# geo.json
+
+Everything specific to a site lives in one JSON file. The harness looks for `geo.json` next to the site folder, then
+in its parent, then in the current directory; `--config PATH` overrides that. Every key is optional and is merged
+over the defaults in [`geo_harness/config.py`](../geo_harness/config.py). Keys that start with `_` are comments.
+Relative paths inside the file are resolved from the file's own directory.
+
+[`example/geo.json`](../example/geo.json) is a complete, working example.
+
+## Site and authorship
+
+| Key | Type | Default | Used by |
+|---|---|---|---|
+| `site.url` | string | `https://example.com` | Everything: turns absolute URLs into paths, checks the robots.txt Sitemap host |
+| `site.brand` | string | `""` | R2 (llms.txt names it), `profiles` (each profile names it) |
+| `site.confused_with` | list of strings | `[]` | R2 (llms.txt must say the site is not each of these), `profiles` (flags mentions) |
+| `author.name` | string or null | `null` | R11: must be visible on every article |
+| `author.page` | path or null | `null` | R11: every article body must link to it |
+| `article_types` | list | `Article`, `BlogPosting`, `TechArticle`, `NewsArticle` | R11, R12, R13: which JSON-LD types count as an article |
+
+## Guides
+
+"Guides" are the pages you write to be cited: how-tos, explainers, comparisons. R13, R14, T1, T2 and C1 judge them.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `guides` | list of `{prefix, lang}` | `[{"prefix": "/guides/", "lang": "en"}]` | A page is a guide if its path starts with a prefix (the prefix itself is the section index, not a guide). `lang` keeps T2 from comparing pages in different languages |
+| `ignore_link_classes` | list | `related`, `next`, `breadcrumbs` | Links inside elements with these classes are navigation, not prose (R11, R13, C1). `nav`, `header`, `footer` and `aside` are always ignored |
+| `title_suffix` | string | `""` | Removed from `<title>` before T1 and T2 (e.g. `" \| Acme Notes"`) |
+| `target_queries` | `{path: query}` | `{}` | T1 (the title must contain the query's words), T2 (two pages with the same query always clash) |
+| `entities` | list | `[]` | Product or tool names. T2 only compares pages that name the same entities, or where one names none |
+| `reviewed_pairs` | list of `{pair: [a, b], why}` | `[]` | T2 pairs a person reviewed and kept on purpose. Write the reason |
+| `coverage` | `{topic: {pages: [...], subquestions: {name: [regex...]}}}` | `{}` | C1 |
+
+## Rules
+
+`rules.<ID>` holds `level` (`block`, `warn` or `off`) and the rule's parameters. Overriding one key keeps the others.
+
+| Rule | Parameters (default) |
+|---|---|
+| R2 | `must_contain` (`[]`): regexes llms.txt must match |
+| R3 | `must_contain` (`[]`) |
+| R4 | `must_contain` (`["OAuth"]`) |
+| R6 | `mcp_url` (`null`): the endpoint the server card must mention |
+| R7 | `all_pages` (`false`): require `index.md` next to every page, not only the home page |
+| R8 | `path` (`"search-index.json"`) |
+| R10 | `min_words` (`100`) |
+| R13 | `min_inbound` (`2`), `exclude_sources` (`[]`): path prefixes whose links do not count (changelogs, news) |
+| R14 | `max_first_sentence_words` (`35`), `answer_class` (`null`), `filler_openers` (`welcome`, `in this guide`, `in this article`, `in this post`) |
+| R15 | `min_sameas` (`2`, blocks), `target_sameas` (`4`, advisory) |
+| G3 | `inventory` (`null`): file path or URL with the paths that are live today, one per line |
+| T1 | `max_length` (`60`) |
+| T2 | `block_at` (`0.45`), `warn_at` (`0.25`) |
+
+Default levels are listed in [`rules.md`](rules.md) and by `python3 -m geo_harness rules`.
+
+## Live checks
+
+| Key | Type | Meaning |
+|---|---|---|
+| `live.samples` | list of paths | Pages `bots` fetches on `site.url` |
+| `live.extra_hosts` | `{host: [paths]}` | More hosts to check (an app subdomain, docs) |
+| `live.profiles` | list of `{id, url, type, sameas?}` | `type` is `sameAs` (must appear in the home page's sameAs; `sameas` overrides the URL expected there, e.g. when `url` is an API endpoint) or `directory` (checked for a link back only) |
+
+## Panel
+
+| Key | Meaning |
+|---|---|
+| `panel.engines` | Default engines for `panel template` |
+| `panel.prompts` | `[{id, prompt}]`, the category questions a buyer asks, without your brand |
+| `panel.brand_prompts` | `[{id, prompt}]`, questions about your brand, scored for accuracy |
+| `panel.personas` | `{name: prefix}`, a sentence prepended to every prompt for that variant |
+| `panel.own_domains` | Excluded from the cited-sources ranking |
+
+Keep the prompt text identical between runs. Changing a word changes the answers, and the series stops being
+comparable.
+
+## Refreshes
+
+| Key | Default | Meaning |
+|---|---|---|
+| `refreshes.log` | `refreshes.jsonl` | Append-only log |
+| `refreshes.measure_after_days` | `60` | A refreshed page is frozen this long before it is measured |
+| `refreshes.control_days` | `90` | Controls are frozen this long |
+| `refreshes.min_impressions` | `30` | Below this in any window, a result is flagged as noise |
+| `refreshes.substantial_change` | `0.30` | Word-count change from which a refresh counts as substantial |

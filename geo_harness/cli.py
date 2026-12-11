@@ -1,0 +1,242 @@
+"""Command line: python3 -m geo_harness <command> ..."""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime
+import sys
+from pathlib import Path
+from typing import List, Optional
+
+from . import __version__, panel, report
+from .config import Config, ConfigError, find_config, load
+from .core import Context
+from .live import bots, http, profiles
+from .refreshes import RefreshLog, read_export
+from .rules import RULES, run
+from .site import Site
+from .checks.pages import home_sameas
+from .checks.publishing import inventory_lines
+
+
+def _config_for(args, site_dir: Optional[Path] = None) -> Config:
+    path = Path(args.config) if args.config else None
+    if path is None and site_dir is not None:
+        path = find_config(site_dir)
+    if path is None and Path("geo.json").exists():
+        path = Path("geo.json")
+    return load(path)
+
+
+def _today(args) -> datetime.date:
+    return datetime.date.fromisoformat(args.today) if getattr(args, "today", None) else datetime.date.today()
+
+
+def _norm(path: str) -> str:
+    return "/" + path.strip("/") + "/" if path.strip("/") else "/"
+
+
+def _context(args) -> Context:
+    site_dir = Path(args.site)
+    config = _config_for(args, site_dir)
+    site = Site(site_dir, config["ignore_link_classes"])
+    new = [_norm(p) for p in (getattr(args, "new", None) or [])]
+    return Context(site, config, _today(args), new, fetch=http.get_text)
+
+
+# --- commands -------------------------------------------------------------------------------------
+def cmd_check(args) -> int:
+    ctx = _context(args)
+    only = [x.strip().upper() for x in args.only.split(",")] if args.only else None
+    results = run(ctx, only)
+    title = f"geo-harness · {ctx.config.brand or ctx.config.site_url} · {args.site} · {ctx.today.isoformat()}"
+    if ctx.new_paths:
+        title += f" · new: {', '.join(ctx.new_paths)}"
+    if args.format == "json":
+        print(report.as_json(results))
+    elif args.format == "md":
+        print(report.markdown(results, title))
+    else:
+        print(report.text(results, title, show_off=args.show_off))
+    if args.md:
+        Path(args.md).write_text(report.markdown(results, title), encoding="utf-8")
+    return 1 if any(r.blocking for r in results) else 0
+
+
+def cmd_inventory(args) -> int:
+    ctx = _context(args)
+    print("\n".join(inventory_lines(ctx)))
+    return 0
+
+
+def cmd_rules(args) -> int:
+    config = _config_for(args)
+    for r in RULES:
+        print(f"{r.id:<4} {config.level(r.id):<6} {r.group:<10} {r.title}")
+    return 0
+
+
+def cmd_bots(args) -> int:
+    config = _config_for(args)
+    samples = bots.samples_from_config(config)
+    problems = bots.check(samples, robots_only=args.robots_only)
+    for p in problems:
+        print(f"FAIL {p}")
+    pages = sum(len(v) for v in samples.values())
+    print(f"{len(problems)} problem(s)" if problems else f"ok: {len(bots.BOTS)} bots read {pages} sample page(s)")
+    return 1 if problems else 0
+
+
+def cmd_profiles(args) -> int:
+    site_dir = Path(args.site) if args.site else None
+    config = _config_for(args, site_dir)
+    sameas = home_sameas(Site(site_dir).pages) if site_dir else None
+    if not config["live"]["profiles"]:
+        print("no profiles configured (live.profiles in geo.json)")
+        return 0
+    reports, cross = profiles.check(config, home_sameas=sameas)
+    failed = 0
+    for r in reports:
+        if r.problems:
+            failed += 1
+            print(f"FAIL {r.id} ({r.url}): {'; '.join(r.problems)}")
+        elif not r.checkable:
+            print(f"warn {r.id}: not checkable ({r.status}, blocks bots)")
+        else:
+            print(f"ok   {r.id}: 200, links to the site ({r.follow}, {len(r.rels)} link(s))")
+        for n in r.notes:
+            print(f"     note: {n}")
+    for c in cross:
+        print(f"FAIL sameAs: {c}")
+    return 1 if failed or cross else 0
+
+
+def cmd_panel(args) -> int:
+    config = _config_for(args)
+    cfg = config["panel"]
+    if args.action == "template":
+        engines = args.engines.split(",") if args.engines else cfg["engines"]
+        rows = panel.template(cfg, engines, args.repetitions, args.variants.split(","), _today(args))
+        w = csv.DictWriter(sys.stdout, fieldnames=panel.COLUMNS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+        return 0
+    if not args.csv:
+        print("panel summary/authority need a CSV file")
+        return 2
+    rows = panel.read_csv(args.csv)
+    if args.action == "summary":
+        rows = panel.answered(rows)
+        if not rows:
+            print("No answered rows (mentions must be 0 or 1).")
+            return 1
+        print(panel.format_summary(rows, cfg["own_domains"]))
+        return 0
+    gap = panel.authority_gap(rows)
+    if not gap:
+        print("Need rows with role 'own' and 'leader' on the latest date.")
+        return 1
+    print(f"{gap['date']}: own {gap['own']:g} · median of {gap['leaders']} leaders {gap['median_leaders']:g} · "
+          f"lowest leader {gap['min_leaders']:g} · below {gap['below']} of {gap['leaders']}")
+    return 0
+
+
+def cmd_refresh(args) -> int:
+    site_dir = Path(args.site)
+    config = _config_for(args, site_dir)
+    settings = config["refreshes"]
+    log = RefreshLog(config.path(settings["log"]), Site(site_dir), settings, _today(args))
+    try:
+        return _refresh_action(args, config, log)
+    except (KeyError, ValueError) as e:
+        print(str(e).strip("'\""))
+        return 1
+
+
+def _refresh_action(args, config, log: RefreshLog) -> int:
+    pages = [_norm(p) for p in args.pages]
+    if args.action == "register":
+        ev = log.register(pages[0], args.what or "", read_export(args.baseline, config.site_url), args.controls)
+        print(f"registered {ev['page']} ({ev['words_before']} words). Frozen controls: {', '.join(ev['controls'])}")
+    elif args.action == "close":
+        ev = log.close(pages[0])
+        print(f"{ev['page']}: {ev['words_after']} words ({ev['change']:.0%} change) -> {ev['kind']}")
+    elif args.action == "check":
+        frozen = log.frozen()
+        hits = [f"{p}: {frozen[p]}" for p in pages if p in frozen]
+        print("\n".join(hits) or "free")
+        return 1 if hits else 0
+    elif args.action == "measure":
+        before, after = read_export(args.before, config.site_url), read_export(args.after, config.site_url)
+        print("\n".join(log.measure(before, after)) or "no refreshes registered")
+    else:
+        for r in log.refreshes().values():
+            print(f"{r['date']} {r['page']} '{r['what']}' {r.get('kind', 'open')} · controls: {', '.join(r['controls'])}")
+    return 0
+
+
+# --- parser ---------------------------------------------------------------------------------------
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="geo_harness", description="Keep a static site citable by AI search.")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    def with_config(p):
+        p.add_argument("--config", help="path to geo.json (default: next to the site, its parent, or ./geo.json)")
+        return p
+
+    p = with_config(sub.add_parser("check", help="run every offline rule; exit 1 if anything blocks"))
+    p.add_argument("site")
+    p.add_argument("--only", help="comma-separated rule ids, e.g. R1,R9,G3")
+    p.add_argument("--new", nargs="*", metavar="PATH", help="pages about to be published: R13, T1 and T2 judge only these and block")
+    p.add_argument("--format", choices=("text", "md", "json"), default="text")
+    p.add_argument("--md", metavar="FILE", help="also write the dashboard as Markdown")
+    p.add_argument("--today", help="pin the date (YYYY-MM-DD)")
+    p.add_argument("--show-off", action="store_true", help="list rules that are off")
+    p.set_defaults(func=cmd_check)
+
+    p = with_config(sub.add_parser("inventory", help="print the indexable paths (save it after a good publish, for G3)"))
+    p.add_argument("site")
+    p.set_defaults(func=cmd_inventory)
+
+    p = with_config(sub.add_parser("rules", help="list rules and their configured level"))
+    p.set_defaults(func=cmd_rules)
+
+    p = with_config(sub.add_parser("bots", help="live: can AI search bots read the sample pages?"))
+    p.add_argument("--robots-only", action="store_true")
+    p.set_defaults(func=cmd_bots)
+
+    p = with_config(sub.add_parser("profiles", help="live: external profiles name the brand and link back"))
+    p.add_argument("site", nargs="?", help="site directory, to cross-check the home page sameAs")
+    p.set_defaults(func=cmd_profiles)
+
+    p = with_config(sub.add_parser("panel", help="AI answer panel: template, summary, authority"))
+    p.add_argument("action", choices=("template", "summary", "authority"))
+    p.add_argument("csv", nargs="?")
+    p.add_argument("--engines")
+    p.add_argument("--repetitions", type=int, default=3)
+    p.add_argument("--variants", default="base,brand")
+    p.add_argument("--today")
+    p.set_defaults(func=cmd_panel)
+
+    p = with_config(sub.add_parser("refresh", help="refreshes measured against a control group"))
+    p.add_argument("action", choices=("register", "close", "check", "measure", "list"))
+    p.add_argument("site")
+    p.add_argument("pages", nargs="*")
+    p.add_argument("--what", help="register: what will change")
+    p.add_argument("--baseline", help="register: CSV export to pick controls by impressions")
+    p.add_argument("--controls", type=int, default=2)
+    p.add_argument("--before")
+    p.add_argument("--after")
+    p.add_argument("--today")
+    p.set_defaults(func=cmd_refresh)
+    return ap
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except (ConfigError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
