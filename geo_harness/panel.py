@@ -83,13 +83,35 @@ def answered(rows: Iterable[dict]) -> List[dict]:
     return [r for r in rows if any(r.get(k) in ("0", "1") for k in ("mentions", "cites"))]
 
 
+def unique_observations(rows, warn=None):
+    seen = {}
+    unique = []
+    for line, row in enumerate(rows, start=2):
+        key = tuple((row.get(field) or "").strip() for field in ('date', 'engine', 'prompt_id', 'variant', 'repetition'))
+        if not all(key):
+            raise ValueError(f"Incomplete observation key, row {line}")
+        if key in seen:
+            first, previous = seen[key]
+            if previous != row:
+                raise ValueError(f"Conflicting observations in rows {first}, {line}: {key}")
+            if warn:
+                warn(f"Duplicate observation, rows {first}, {line}")
+            continue
+        seen[key] = (line, row)
+        unique.append(row)
+    return unique
+
+
 def summary(rows: List[dict]) -> List[dict]:
     """Per (engine, variant): n, mention and citation rates with intervals, top brands and sources, accuracy."""
     groups: Dict[Tuple[str, str], List[dict]] = {}
-    for r in rows:
+    for r in unique_observations(rows):
         groups.setdefault((r["engine"], r["variant"]), []).append(r)
     out = []
     for (engine, variant), rs in sorted(groups.items()):
+        scored = [row for row in rs if row.get("cites") in ("0", "1") and row.get("prompt_id")]
+        questions = {row["prompt_id"] for row in scored}
+        cited_questions = {row["prompt_id"] for row in scored if row["cites"] == "1"}
         n = len(rs)
         n_mentions = sum(row.get("mentions") in ("0", "1") for row in rs)
         n_cites = sum(row.get("cites") in ("0", "1") for row in rs)
@@ -97,6 +119,7 @@ def summary(rows: List[dict]) -> List[dict]:
         cites = sum(r.get("cites") == "1" for r in rs)
         out.append({
             "engine": engine, "variant": variant, "n": n, "mentions": mentions, "n_mentions": n_mentions, "cites": cites, "n_cites": n_cites,
+            "questions": len(questions), "cited_questions": len(cited_questions),
             "ci_mentions": wilson(mentions, n_mentions), "ci_cites": wilson(cites, n_cites),
             "brands": Counter(b for r in rs for b in split_list(r.get("brands"))).most_common(8),
             "accuracy": dict(Counter(r["accuracy"] for r in rs if r.get("accuracy"))),
@@ -145,6 +168,7 @@ def read_csv(path) -> List[dict]:
 
 def format_summary(rows: List[dict], own_domains=()) -> str:
     lines = []
+    rows = unique_observations(rows)
     for s in summary(rows):
         parts = []
         for field in ("mentions", "cites"):
@@ -154,6 +178,7 @@ def format_summary(rows: List[dict], own_domains=()) -> str:
             interval = f" (95% CI {lo:.0%}-{hi:.0%})" if scored else ""
             parts.append(f"{field} {s[field]}/{scored}{interval}, {pending} pending")
         lines.append(f"{s['engine']:<12}{s['variant']:<10} n={s['n']:<3} " + "  ".join(parts))
+        lines.append(f"    distinct questions with a citation: {s['cited_questions']}/{s['questions']}")
         if s["accuracy"]:
             lines.append(f"    brand accuracy: {s['accuracy']}")
     lines.append("\nMost cited sources (answers citing them):")

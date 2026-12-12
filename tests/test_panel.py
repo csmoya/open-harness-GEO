@@ -1,4 +1,5 @@
 import datetime
+import itertools
 import unittest
 
 from geo_harness import panel
@@ -8,8 +9,11 @@ CFG = {"engines": ["a", "b"], "personas": {"student": "I am a student. "},
        "brand_prompts": [{"id": "b1", "prompt": "What is Acme?"}]}
 
 
+REPETITIONS = itertools.count(1)
+
+
 def row(engine="a", variant="base", mentions="1", cites="0", brands="", sources="", accuracy="", date="2026-12-01"):
-    return {"date": date, "engine": engine, "variant": variant, "mentions": mentions, "cites": cites,
+    return {"prompt_id": "1", "repetition": str(next(REPETITIONS)), "date": date, "engine": engine, "variant": variant, "mentions": mentions, "cites": cites,
             "brands": brands, "sources": sources, "accuracy": accuracy}
 
 
@@ -58,6 +62,19 @@ class Summary(unittest.TestCase):
 
     def test_answered_drops_blank_rows(self):
         self.assertEqual(len(panel.answered([row(), row(mentions="", cites="")])), 1)
+
+    def test_repeat_import_and_distinct_question_coverage(self):
+        first = row(cites="1")
+        second = dict(first, repetition="2")
+        third = dict(first, prompt_id="other", cites="0")
+        warnings = []
+        rows = panel.unique_observations([first, second, third, first], warnings.append)
+        self.assertIn("2, 5", warnings[0])
+        result, = panel.summary(rows + [first])
+        self.assertEqual((result["cites"], result["n_cites"]), (2, 3))
+        self.assertEqual((result["cited_questions"], result["questions"]), (1, 2))
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            panel.summary([first, dict(first, cites="0")])
 
     def test_partial_labels_use_separate_denominators(self):
         rows = panel.answered([row(cites=""), row(mentions="", cites="0"), row()])

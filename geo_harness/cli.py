@@ -79,7 +79,7 @@ def cmd_rules(args) -> int:
 def cmd_bots(args) -> int:
     config = _config_for(args)
     samples = bots.samples_from_config(config)
-    problems = bots.check(samples, robots_only=args.robots_only)
+    problems = bots.check(samples, robots_only=args.robots_only, articles=config["live"].get("articles"))
     for p in problems:
         print(f"FAIL {p}")
     pages = sum(len(v) for v in samples.values())
@@ -126,6 +126,11 @@ def cmd_panel(args) -> int:
         return 2
     rows = panel.read_csv(args.csv)
     if args.action == "summary":
+        try:
+            rows = panel.unique_observations(rows, print)
+        except ValueError as e:
+            print(e)
+            return 1
         rows = panel.answered(rows)
         if not rows:
             print("No answered rows (mentions or cites must be 0 or 1).")

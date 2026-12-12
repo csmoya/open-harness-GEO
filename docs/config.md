@@ -86,3 +86,12 @@ comparable.
 | `refreshes.substantial_change` | `0.30` | Word-count change from which a refresh counts as substantial |
 
 G3 falls back to the live sitemap when the configured inventory contains no paths. For a first publication with an empty inventory, set `rules.G3.first_publish` to `true`. Remove this setting after publishing.
+
+For sampled guides, set `live.articles` to an object keyed by absolute sample URL.
+Each entry specifies an exact visible `h1` and a distinctive `phrase` from the article body.
+The example config includes a working entry. Update both markers when the guide changes.
+
+Panel observations use date, engine, prompt ID, variant and repetition as their identity.
+The summary lists duplicate CSV rows and counts identical observations once. Conflicting
+observations with the same identity require correction. Question coverage groups scored
+citations by prompt ID within each engine and variant across the selected CSV.
