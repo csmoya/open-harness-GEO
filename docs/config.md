@@ -1,6 +1,6 @@
 # geo.json
 
-Everything specific to a site lives in one JSON file. The harness looks for `geo.json` next to the site folder, then
+Everything specific to a site lives in one JSON file. The checks look for `geo.json` next to the site folder, then
 in its parent, then in the current directory; `--config PATH` overrides that. Every key is optional and is merged
 over the defaults in [`geo_harness/config.py`](../geo_harness/config.py). Keys that start with `_` are comments.
 Relative paths inside the file are resolved from the file's own directory.

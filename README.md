@@ -1,11 +1,12 @@
-# open-harness-GEO
+# Stay cited by AI search
 
-**A test suite for being cited by AI search.** It is a zero-dependency Python harness that checks a static
-website before every publish: can answer engines and agents read it, quote it, attribute it and date it, and is
-this deploy about to ship less site than is already live? Every rule has a reason and a level, and the run exits 1
-when something would block the next publish.
+**Keep your pages quoted in ChatGPT, Perplexity and Google's AI answers, and find out before a deploy, not a month
+later, that one of them stopped being quotable or disappeared.** It is a set of zero-dependency Python checks that
+run on a static website before every publish: can answer engines and agents read it, quote it, attribute it and date
+it, and is this deploy about to ship less site than is already live? Every rule has a reason and a level, and the run
+exits 1 when something would block the next publish.
 
-[![ci](https://github.com/csmoya/open-harness-GEO/actions/workflows/ci.yml/badge.svg)](https://github.com/csmoya/open-harness-GEO/actions/workflows/ci.yml)
+[![ci](https://github.com/csmoya/stay-cited-by-ai-search/actions/workflows/ci.yml/badge.svg)](https://github.com/csmoya/stay-cited-by-ai-search/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.10%2B%20·%20stdlib%20only-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -18,11 +19,11 @@ breaks without anyone noticing. A template change adds `nosnippet` and a page ca
 answer. A deploy from an old branch removes `llms.txt`. A sitemap `lastmod` stops following the page. A CDN rule
 starts serving OAI-SearchBot a "verify you are human" page. Nothing looks broken to a person, so nothing gets fixed.
 
-This harness treats those things the way a test suite treats code: **what is already true must stay true, and a
+These checks treat those things the way a test suite treats code: **what is already true must stay true, and a
 machine checks it on every publish.** What a machine cannot check (a Search Console setting, whether an answer is
-good) stays on a manual list and the harness does not pretend otherwise.
+good) stays on a manual list and the checks do not pretend otherwise.
 
-It grew out of the harness I run before every publish of a real product site with about a hundred guides in two
+It grew out of the checks I run before every publish of a real product site with about a hundred guides in two
 languages. This repo is the engine without the site: everything site-specific moved to one config file.
 
 ## What it does
@@ -44,7 +45,7 @@ Each rule, its default level, its reason and its source (Google's documentation 
 Python 3.10+ and nothing else.
 
 ```bash
-git clone https://github.com/csmoya/open-harness-GEO && cd open-harness-GEO
+git clone https://github.com/csmoya/stay-cited-by-ai-search && cd stay-cited-by-ai-search
 
 python3 -m geo_harness check example/site      # the dashboard: exits 1 if anything blocks
 python3 -m geo_harness rules                   # every rule and its level
@@ -105,7 +106,7 @@ $ python3 -m geo_harness check example/site --only R13,T1,T2 --new /guides/expor
 
 ## Use it on your own site
 
-1. Build your site into a folder with any generator. The harness reads the output: one `index.html` per page.
+1. Build your site into a folder with any generator. The checks read the output: one `index.html` per page.
 2. Copy [`example/geo.json`](example/geo.json) next to that folder and set `site`, `author`, `guides` and the rule
    levels. Start with the rules you already pass as `block` and the rest as `warn`.
 3. After a good deploy, save what is live with `python3 -m geo_harness inventory public > published-pages.txt`, and
@@ -222,9 +223,9 @@ docs/                 rules.md (every rule, level, reason, source) and config.md
 ## Out of scope, on purpose
 
 - **Anything that needs a vendor account.** Search Console settings, Bing Webmaster AI reports and third-party
-  agent-readiness scanners stay on the manual list. They are real signals, but a harness that needs credentials is a
-  harness nobody runs.
-- **Deploying and pinging.** The harness decides whether a publish should happen. It never publishes, and it never
+  agent-readiness scanners stay on the manual list. They are real signals, but a check that needs credentials is a
+  check nobody runs.
+- **Deploying and pinging.** The checks decide whether a publish should happen. It never publishes, and it never
   calls IndexNow or a CDN API.
 - **Judging quality.** C1 finds gaps and T2 finds overlap. Whether a guide is good is a human call.
 
