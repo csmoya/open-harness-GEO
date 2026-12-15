@@ -89,7 +89,7 @@ def article_authors(art: dict) -> List[dict]:
 
 def authorship(ctx: Context) -> List[Issue]:
     """Every article names its author in JSON-LD and on the page, and links from its body to an author page that says
-    something (a link in the site menu or footer does not count).
+    something (a link in the site menu or footer does not count; one in the header or an aside of the article does).
 
     One author: author.name + author.page. Several: author.pages, the section where author pages live; each article
     is then held to the names in its own JSON-LD."""
@@ -109,7 +109,7 @@ def authorship(ctx: Context) -> List[Issue]:
         names = [name] if name else [html.unescape(str(a["name"])) for a in authors if a.get("name")] if section else []
         if any(n not in page.data.text for n in names):
             reasons.append("author name not visible")
-        targets = {ctx.config.site_path(h, url) for h in page.data.prose_links}
+        targets = {ctx.config.site_path(h, url) for h in page.data.byline_links}
         if author_page:
             found = targets & {author_page}
         elif section:

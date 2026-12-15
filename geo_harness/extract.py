@@ -38,6 +38,7 @@ class PageData:
     content_text: str = ""  # visible text without menus, header, footer and asides
     prose_text: str = ""
     prose_links: List[str] = field(default_factory=list)
+    byline_links: List[str] = field(default_factory=list)  # prose links plus the header and asides of the content
     anchors: List[Tuple[str, str]] = field(default_factory=list)
     first_paragraph: Optional[Tuple[str, str]] = None  # (class attribute, text) of the first <p> after the h1
 
@@ -55,6 +56,7 @@ class _Frame:
     tag: str
     hidden: bool = False
     chrome: bool = False
+    not_byline: bool = False  # menus, footers and ignored blocks: a link there does not sign the page
     template: bool = False  # repeated on every page: chrome, except a <header> inside the content
     invisible: bool = False
     article: bool = False
@@ -72,6 +74,7 @@ class _Extractor(HTMLParser):
         self._content = []
         self._article_text, self._main_text = [], []
         self._article_links, self._main_links = [], []
+        self._article_bylines, self._main_bylines = [], []
         self._saw_article = False
         self._jsonld = None
         self._h1_done = False
@@ -97,6 +100,7 @@ class _Extractor(HTMLParser):
         in_content = self._any("article") or self._any("main")
         frame = _Frame(tag, hidden=tag in HIDDEN,
                        chrome=tag in CHROME or ignored,
+                       not_byline=ignored or tag in {"nav", "footer"},
                        template=ignored or (tag in CHROME and not (tag == "header" and in_content)),
                        invisible="hidden" in a or bool(_HIDDEN_STYLE.search(a.get("style", "")))
                        or bool(classes & self.hidden_classes),
@@ -136,6 +140,11 @@ class _Extractor(HTMLParser):
         elif tag == "a" and a.get("href"):
             href = a["href"]
             self.d.anchors.append((href, a.get("rel", "").lower()))
+            if not self._any("hidden") and not self._any("not_byline"):
+                if self._any("article"):
+                    self._article_bylines.append(href)
+                if self._any("main"):
+                    self._main_bylines.append(href)
             if not self._any("hidden") and not self._any("chrome"):
                 if self._any("article"):
                     self._article_links.append(href)
@@ -207,6 +216,7 @@ class _Extractor(HTMLParser):
         prose = self._article_text if self._saw_article else self._main_text
         self.d.prose_text = _squash(" ".join(prose))
         self.d.prose_links = self._article_links if self._saw_article else self._main_links
+        self.d.byline_links = self._article_bylines if self._saw_article else self._main_bylines
         return self.d
 
 
