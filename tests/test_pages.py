@@ -101,6 +101,24 @@ class Authorship(SiteCase, unittest.TestCase):
         self.assertIn("author name not visible", msg)
         self.assertIn("no byline link", msg)
 
+    def test_byline_in_the_header_or_an_aside_of_the_content_counts(self):
+        by = '<p>By <a href="/about/ada/">Ada Park</a></p>'
+        for body in (f"<article><aside>{by}</aside><p>{WORDS}</p></article>",
+                     f"<main><header>{by}</header><p>{WORDS}</p></main>"):
+            with self.subTest(body=body[:20]):
+                html = page(body=body, jsonld=[article()])
+                self.assertEqual(pages.authorship(self.ctx({**ADA, "guides/a/index.html": html})), [])
+
+    def test_link_in_a_menu_a_sidebar_outside_or_an_ignored_block_is_not_a_byline(self):
+        link = '<a href="/about/ada/">Ada Park</a>'
+        for body in (f"<article><aside><nav>{link}</nav></aside><p>{WORDS}</p></article>",
+                     f"<aside>{link}</aside><article><p>{WORDS}</p></article>",
+                     f'<article><aside class="related">{link}</aside><p>{WORDS}</p></article>'):
+            with self.subTest(body=body[:30]):
+                html = page(body=body, jsonld=[article()])
+                issues = pages.authorship(self.ctx({**ADA, "guides/a/index.html": html}))
+                self.assertIn("no byline link", issues[0].message)
+
     def test_absolute_author_link_counts(self):
         html = page(body='<article><p>By <a href="https://example.com/about/ada/#top">Ada Park</a></p></article>',
                     jsonld=[article()])

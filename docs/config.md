@@ -15,7 +15,7 @@ Relative paths inside the file are resolved from the file's own directory.
 | `site.brand` | string | `""` | R2 (llms.txt names it), `profiles` (each profile names it) |
 | `site.confused_with` | list of strings | `[]` | R2 (llms.txt must say the site is not each of these), `profiles` (flags mentions) |
 | `author.name` | string or null | `null` | R11: must be visible on every article |
-| `author.page` | path or null | `null` | R11: every article body must link to it |
+| `author.page` | path or null | `null` | R11: every article must link to it, outside menus and footers |
 | `author.pages` | path prefix or null | `null` | R11 on a site with several authors: the section where author pages live (`/author/`). Use it instead of `name` and `page` |
 | `article_types` | list | `Article`, `BlogPosting`, `TechArticle`, `NewsArticle` | R11, R12, R13: which JSON-LD types count as an article |
 
@@ -26,7 +26,7 @@ Relative paths inside the file are resolved from the file's own directory.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `guides` | list of `{prefix, lang}` | `[{"prefix": "/guides/", "lang": "en"}]` | A page is a guide if its path starts with a prefix (the prefix itself is the section index, not a guide). `lang` keeps T2 from comparing pages in different languages |
-| `ignore_link_classes` | list | `related`, `next`, `breadcrumbs` | Links inside elements with these classes are navigation, not prose (R11, R13, C1). `nav`, `header`, `footer` and `aside` are always ignored |
+| `ignore_link_classes` | list | `related`, `next`, `breadcrumbs` | Links inside elements with these classes are navigation, not prose (R11, R13, C1). `nav`, `header`, `footer` and `aside` are always ignored, except that R11 accepts a byline in the `header` or an `aside` of the article |
 | `hidden_classes` | list | `[]` | Classes your stylesheet hides (`display: none`). R10 uses them to tell a hidden `h1`, because the checks do not read CSS |
 | `title_suffix` | string | `""` | Removed from `<title>` before T1 and T2 (e.g. `" \| Acme Notes"`) |
 | `target_queries` | `{path: query}` | `{}` | T1 (the title must contain the query's words), T2 (two pages with the same query always clash) |

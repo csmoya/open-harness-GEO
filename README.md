@@ -139,8 +139,8 @@ answers confidently about an old site.
 is respected: a link inside a `<nav>` inside an `<article>` is navigation. From that single pass the checks read the
 robots meta, the visible text (script, style and SVG excluded), images without `alt`, JSON-LD (including `@graph`),
 the first paragraph after the `h1`, and the prose links of the `<article>` (or `<main>`). Prose links leave out
-menus, footers, asides and blocks with an ignored class. R11 wants the author link in the body, because a footer link
-does not say who wrote this page, and follows it: a byline that leads to an
+menus, footers, asides and blocks with an ignored class. R11 wants the author link in the article (a byline in
+its header or in a margin `<aside>` counts; a footer link does not say who wrote this page) and follows it: a byline that leads to an
 empty page fails too. R10 counts the words of the page, not the ones in its menu. R14 measures the *first sentence*, not the paragraph (see the findings below).
 
 **Templates (R16-R20).** One wrong field in a template breaks every page that uses it, and a browser shows nothing.
