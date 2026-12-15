@@ -32,6 +32,11 @@ class Refreshes(SiteCase, unittest.TestCase):
     def test_read_export(self):
         self.assertEqual(self.baseline()["/guides/a/"], {"clicks": 1.0, "impressions": 100.0, "position": 9.0})
 
+    def test_read_export_without_trailing_slash(self):
+        f = self.root / "x.csv"
+        f.write_text("Page,Clicks,Impressions,CTR,Position\nhttps://example.com/guides/a,1,100,1%,9\n", encoding="utf-8")
+        self.assertEqual(list(read_export(f, "https://example.com")), ["/guides/a/"])
+
     def test_register_picks_closest_controls_in_the_same_section(self):
         ev = self.log().register("/guides/a/", "rewrite", self.baseline(), 2)
         self.assertEqual(ev["controls"], ["/guides/c/", "/guides/d/"])

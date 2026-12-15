@@ -21,11 +21,21 @@ class Extract(unittest.TestCase):
         d = extract('<img src="a.png"><img src="b.png" alt=""><img src="c.png" alt="c">')
         self.assertEqual(d.images_without_alt, 1)
 
-    def test_jsonld_graph_and_lists_are_flattened_and_bad_json_ignored(self):
+    def test_jsonld_graph_and_lists_are_flattened_and_bad_json_kept_apart(self):
         html = ('<script type="application/ld+json">{"@graph": [{"@type": "A"}, {"@type": "B"}]}</script>'
                 '<script type="application/ld+json">[{"@type": "C"}]</script>'
                 '<script type="application/ld+json">{broken</script>')
         self.assertEqual([o["@type"] for o in extract(html).jsonld], ["A", "B", "C"])
+        self.assertEqual([raw for _, raw in extract(html).jsonld_broken], ["{broken"])
+
+    def test_head_tags(self):
+        d = extract('<title>T</title><meta name="Description" content=" a  b "><link rel="canonical" href=" /x ">'
+                    '<link rel="alternate" hreflang="es" href="/es"><link rel="alternate" type="application/rss+xml" href="/f">')
+        self.assertEqual((d.titles, d.descriptions, d.canonicals, d.hreflang), (1, ["a b"], ["/x"], [("es", "/es")]))
+
+    def test_svg_title_is_not_the_page_title(self):
+        d = extract("<svg><title>icon</title></svg><h1>x</h1>")
+        self.assertEqual((d.title, d.titles), ("", 0))
 
     def test_prose_links_exclude_nav_footer_aside_and_ignored_classes(self):
         html = ('<article><p><a href="/a/">a</a></p><nav><a href="/b/">b</a></nav>'

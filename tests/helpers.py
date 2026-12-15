@@ -18,11 +18,18 @@ BASE_CONFIG = {
 }
 
 
-def page(title="Title", body="", jsonld=(), robots=None, h1="Heading"):
+AUTHOR_WORDS = " ".join(["bio"] * 40)
+
+
+def author_page(body=AUTHOR_WORDS, jsonld=({"@type": "Person", "name": "Ada Park"},), **kw):
+    return page(title="Ada Park", h1="Ada Park", body=f"<p>{body}</p>", jsonld=jsonld, **kw)
+
+
+def page(title="Title", body="", jsonld=(), robots=None, h1="Heading", head=""):
     meta = f'<meta name="robots" content="{robots}">' if robots else ""
     scripts = "".join(f'<script type="application/ld+json">{json.dumps(o)}</script>' for o in jsonld)
     h1_html = f"<h1>{h1}</h1>" if h1 else ""
-    return f"<html><head><title>{title}</title>{meta}{scripts}</head><body>{h1_html}{body}</body></html>"
+    return f"<html><head><title>{title}</title>{meta}{scripts}{head}</head><body>{h1_html}{body}</body></html>"
 
 
 def article(published="2026-01-01", modified="2026-02-01", author=True):
@@ -57,4 +64,4 @@ class SiteCase:
         for k, v in (config or {}).items():
             data[k] = v
         cfg = Config(data, root)
-        return Context(Site(root, cfg["ignore_link_classes"]), cfg, TODAY, list(new), fetch)
+        return Context(Site(root, cfg["ignore_link_classes"], cfg["hidden_classes"]), cfg, TODAY, list(new), fetch)

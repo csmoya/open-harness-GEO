@@ -14,6 +14,7 @@ class Page:
     url: str
     file: Path
     ignore_classes: tuple = ()
+    hidden_classes: tuple = ()
 
     @cached_property
     def html(self) -> str:
@@ -21,7 +22,7 @@ class Page:
 
     @cached_property
     def data(self) -> PageData:
-        return extract(self.html, self.ignore_classes)
+        return extract(self.html, self.ignore_classes, self.hidden_classes)
 
     @property
     def indexable(self) -> bool:
@@ -36,16 +37,17 @@ def url_for(site_dir: Path, index_file: Path) -> str:
 class Site:
     """Pages are directories with an index.html; /guides/x/ is guides/x/index.html."""
 
-    def __init__(self, root: Path, ignore_classes=()):
+    def __init__(self, root: Path, ignore_classes=(), hidden_classes=()):
         self.root = Path(root)
         if not self.root.is_dir():
             raise FileNotFoundError(f"{self.root} is not a directory")
         self.ignore_classes = tuple(ignore_classes)
+        self.hidden_classes = tuple(hidden_classes)
 
     @cached_property
     def pages(self) -> Dict[str, Page]:
         files = sorted(self.root.rglob("index.html"))
-        return {url_for(self.root, f): Page(url_for(self.root, f), f, self.ignore_classes) for f in files}
+        return {url_for(self.root, f): Page(url_for(self.root, f), f, self.ignore_classes, self.hidden_classes) for f in files}
 
     @property
     def indexable(self) -> Dict[str, Page]:

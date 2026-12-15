@@ -31,7 +31,8 @@ languages. This repo is the engine without the site: everything site-specific mo
 | Group | Rules | In one line |
 |---|---|---|
 | Discovery files | R1-R8 | `robots.txt` with Content-Signal and Sitemap, `llms.txt` that disambiguates look-alike brands, `agents.md`, `auth.md`, AI catalog, MCP server card, Markdown mirror, a search index that is not stale |
-| Pages | R9-R15 | Snippet-eligible, real text (h1, words, alt), visible and linked authorship, honest dates that match the sitemap, prose links into every guide, answer-first openings, an Organization with `sameAs` |
+| Pages | R9-R15 | Snippet-eligible, real text (a visible h1, words of its own, alt), authorship that leads to a real author page, honest dates that match the sitemap, prose links into every guide, answer-first openings, an Organization with `sameAs` |
+| Templates | R16-R20 | JSON-LD that parses, one canonical per page and its own, no internal link to a 404, a distinct title on every page, hreflang that is complete and reciprocal |
 | Publish gates | G1-G3 | Sitemap equals the pages on disk, no noindex in the sitemap, **no live page disappears** |
 | Content | T1, T2, C1 | Titles that contain the query, no two guides competing for one search, sub-question coverage per topic |
 | Live | `bots`, `profiles` | Answer-engine bots get the same page a browser gets; external profiles name the brand and link back |
@@ -49,7 +50,7 @@ git clone https://github.com/csmoya/stay-cited-by-ai-search && cd stay-cited-by-
 
 python3 -m geo_harness check example/site      # the dashboard: exits 1 if anything blocks
 python3 -m geo_harness rules                   # every rule and its level
-python3 -m unittest discover -s tests          # 177 tests, no network
+python3 -m unittest discover -s tests          # 232 tests, no network
 ```
 
 The example is **Acme Notes**, a made-up note-taking app on `example.com` with five guides, each built to pass or
@@ -65,9 +66,9 @@ geo-harness · Acme Notes · example/site · 2026-12-11
               search-index.json is stale: 1 page(s) missing, e.g. /guides/what-is-a-backlink-graph/
   FAIL  R9   no indexable page blocks snippets
               /guides/encrypt-your-notes/ (blocks snippets)
-  FAIL  R10  content is text: h1, enough words, alt on every img
+  FAIL  R10  content is text: a visible h1, enough words, alt on every img
               /guides/encrypt-your-notes/ (1 img without alt)
-  FAIL  R11  articles name and link their author
+  FAIL  R11  articles name their author and link to a real author page
               /guides/encrypt-your-notes/ (no byline link to /about/ada-park/)
   FAIL  R12  honest dates; sitemap lastmod = dateModified
               /guides/sync-notes-between-devices/ (sitemap lastmod 2026-10-02 != dateModified 2026-11-28)
@@ -78,6 +79,16 @@ geo-harness · Acme Notes · example/site · 2026-12-11
               /guides/sync-notes-between-devices/ (first paragraph lacks class 'answer', first sentence has 43 words, max 35, opens with filler)
   warn  R15  home page declares the Organization with sameAs
               Organization has 2 sameAs link(s); target 4 (add real profiles only)
+  FAIL  R16  every JSON-LD block is valid JSON
+              /guides/encrypt-your-notes/ (Expecting property name enclosed in double quotes: line 1 column 39 (char 38))
+  FAIL  R17  each page has one canonical and it is its own
+              /guides/export-notes-as-markdown-files/ (conflicting canonicals: https://example.com/guides/export-notes-as-markdown-files/, https://example.com/guides/export-notes-to-markdown/)
+  FAIL  R18  internal links lead to pages that exist
+              does not exist: /guides/old-pricing-plans/ linked from 1 page(s), e.g. /guides/sync-notes-between-devices/
+  warn  R19  every page has its own title and description
+              /guides/ has no meta description
+  FAIL  R20  hreflang alternates are complete and reciprocal
+              /guides/encrypt-your-notes/ (hreflang without a URL: es)
   ok    G1   sitemap lists exactly the indexable pages on disk
   ok    G2   no sitemap page carries noindex
   FAIL  G3   no live page disappears with this publish
@@ -89,7 +100,7 @@ geo-harness · Acme Notes · example/site · 2026-12-11
   warn  C1   priority topics cover their sub-questions
               getting notes out: nothing answers moving to another app
 
-BLOCKED: 6 blocking, 6 warning(s), 5 passed, 4 off
+BLOCKED: 10 blocking, 7 warning(s), 5 passed, 4 off
 ```
 
 A page that is about to be published is held to the bar that old pages are only warned about:
@@ -129,7 +140,15 @@ is respected: a link inside a `<nav>` inside an `<article>` is navigation. From 
 robots meta, the visible text (script, style and SVG excluded), images without `alt`, JSON-LD (including `@graph`),
 the first paragraph after the `h1`, and the prose links of the `<article>` (or `<main>`). Prose links leave out
 menus, footers, asides and blocks with an ignored class. R11 wants the author link in the body, because a footer link
-does not say who wrote this page. R14 measures the *first sentence*, not the paragraph (see the findings below).
+does not say who wrote this page, and follows it: a byline that leads to an
+empty page fails too. R10 counts the words of the page, not the ones in its menu. R14 measures the *first sentence*, not the paragraph (see the findings below).
+
+**Templates (R16-R20).** One wrong field in a template breaks every page that uses it, and a browser shows nothing.
+R16 fails on a JSON-LD block that does not parse. R17 wants one canonical, absolute and its own; a deliberate
+duplicate is fine while it stays out of the sitemap. R18 reports broken links per target, most linked first, because
+the fix is one shared block and not forty pages. R20 follows each hreflang alternate and checks that it links back.
+Run these on the folder your build produces: on a copy made by crawling a sitemap, R18 also reports pages that are
+live but not listed there.
 
 **Publish gates (G1-G3).** G1 compares the sitemap with the indexable pages on disk in both directions. G2 catches
 `noindex` pages in the sitemap. G3 compares what is about to be published with an inventory of what is live today,
@@ -196,9 +215,16 @@ Most of these are things that went wrong first.
 - **Small panels lie.** With a couple dozen prompts, visibility in AI answers swings from week to week far more than
   any change I made. The panel reports intervals and will not call a trend before day 30. In the first baseline most
   engines confused the brand with a similarly named site, which is why R2 makes `llms.txt` say what the site is not.
+- **A check that skips what it cannot read passes it.** An article whose JSON-LD had a stray line break parsed to
+  nothing, so the authorship and date rules saw no article and said ok. The same happened with an empty page under a
+  long menu: the menu had enough words. I found both by running the checks on a large site built with a CMS, next to
+  an SEO audit someone else had made of it. Now a broken block is a failure (R16) and the menu does not count (R10).
+- **Assuming a trailing slash is assuming a generator.** Sites that publish `/a` instead of `/a/` failed the sitemap
+  gate on every page. Every rule now compares the same normalized path.
 - **A test that has never failed proves nothing.** Every rule has a passing and a failing case, and I seeded 20
   hand-written mutants into the checks (off-by-one thresholds, inverted precedence, dropped exclusions). The suite
-  kills all 20. Three survived the first pass, and each one got the test it was missing.
+  kills all 20, and the 29 added with R16-R20. Three survived the first pass each time, and each one got the test it
+  was missing.
 
 ## Layout
 
@@ -207,15 +233,16 @@ geo_harness/
   cli.py              commands: check, inventory, rules, bots, profiles, panel, refresh
   config.py           geo.json defaults, merge and validation
   extract.py          one-pass HTML extraction (stdlib HTMLParser)
+  urls.py             one path per page, however its URL is written
   site.py             the site on disk: one page per index.html
   rules.py            rule registry and runner
   report.py           text, Markdown and JSON dashboards
-  checks/             discovery (R1-R8), pages (R9-R15), publishing (G1-G3),
+  checks/             discovery (R1-R8), pages (R9-R16), head (R17, R19, R20), links (R18), publishing (G1-G3),
                       titles (T1), cannibalization (T2), coverage (C1)
   live/               http (the only network code), bots, profiles
   panel.py            AI answer panel: template, Wilson intervals, sources, authority gap
   refreshes.py        refreshes measured against a control group
-tests/                177 unittest tests on temporary fixtures; the network is always mocked
+tests/                232 unittest tests on temporary fixtures; the network is always mocked
 example/              Acme Notes: a fictional site, its geo.json and sample panel data
 docs/                 rules.md (every rule, level, reason, source) and config.md (the schema)
 ```
@@ -227,6 +254,8 @@ docs/                 rules.md (every rule, level, reason, source) and config.md
   check nobody runs.
 - **Deploying and pinging.** The checks decide whether a publish should happen. It never publishes, and it never
   calls IndexNow or a CDN API.
+- **Rendering.** The checks read HTML, not CSS or JavaScript. An `h1` hidden by a stylesheet has to be declared in
+  `hidden_classes`, and speed, contrast and tap targets belong to Lighthouse.
 - **Judging quality.** C1 finds gaps and T2 finds overlap. Whether a guide is good is a human call.
 
 ## License

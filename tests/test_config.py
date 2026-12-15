@@ -32,6 +32,14 @@ class ConfigTests(SiteCase, unittest.TestCase):
         self.assertEqual(c.lang_of("/guias/x/"), "es")
         self.assertIsNone(c.lang_of("/blog/x/"))
 
+    def test_paths_in_the_file_work_with_and_without_trailing_slash(self):
+        c = Config({"target_queries": {"/g/a": "q"}, "reviewed_pairs": [{"pair": ["/g/a", "/g/b"], "why": "x"}],
+                    "coverage": {"t": {"pages": ["/g/a"], "subquestions": {}}}, "author": {"page": "/about/ada"}})
+        self.assertEqual(c["target_queries"], {"/g/a/": "q"})
+        self.assertEqual(c["reviewed_pairs"][0]["pair"], ["/g/a/", "/g/b/"])
+        self.assertEqual(c["coverage"]["t"]["pages"], ["/g/a/"])
+        self.assertEqual(c["author"]["page"], "/about/ada/")
+
     def test_find_and_load_relative_paths(self):
         root = self.site_dir({"geo.json": json.dumps({"_note": "ignored", "site": {"url": "https://a.test/"}}),
                               "site/index.html": "<h1>x</h1>"})

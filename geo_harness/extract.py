@@ -16,18 +16,26 @@ VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "met
 HIDDEN = {"script", "style", "svg", "noscript", "template"}
 CHROME = {"nav", "header", "footer", "aside"}
 ROBOTS_NAMES = {"robots", "googlebot"}
+_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
 
 
 @dataclass
 class PageData:
     """What a page says, as plain data."""
     title: str = ""
+    titles: int = 0
+    descriptions: List[str] = field(default_factory=list)
+    canonicals: List[str] = field(default_factory=list)
+    hreflang: List[Tuple[str, str]] = field(default_factory=list)
     h1: List[str] = field(default_factory=list)
+    h1_hidden: int = 0
     robots: List[str] = field(default_factory=list)
     has_data_nosnippet: bool = False
     images_without_alt: int = 0
     jsonld: List[dict] = field(default_factory=list)
+    jsonld_broken: List[Tuple[str, str]] = field(default_factory=list)  # (parser error, raw block)
     text: str = ""
+    content_text: str = ""  # visible text without menus, header, footer and asides
     prose_text: str = ""
     prose_links: List[str] = field(default_factory=list)
     anchors: List[Tuple[str, str]] = field(default_factory=list)
@@ -47,17 +55,21 @@ class _Frame:
     tag: str
     hidden: bool = False
     chrome: bool = False
+    template: bool = False  # repeated on every page: chrome, except a <header> inside the content
+    invisible: bool = False
     article: bool = False
     main: bool = False
 
 
 class _Extractor(HTMLParser):
-    def __init__(self, ignore_classes):
+    def __init__(self, ignore_classes, hidden_classes=()):
         super().__init__(convert_charrefs=True)
         self.ignore_classes = set(ignore_classes)
+        self.hidden_classes = set(hidden_classes)
         self.d = PageData()
         self.stack: List[_Frame] = []
         self._text, self._title, self._h1 = [], [], None
+        self._content = []
         self._article_text, self._main_text = [], []
         self._article_links, self._main_links = [], []
         self._saw_article = False
@@ -81,8 +93,13 @@ class _Extractor(HTMLParser):
         if self._para is not None and tag == "p":
             self._finish_paragraph()
         classes = set(a.get("class", "").split())
+        ignored = bool(classes & self.ignore_classes)
+        in_content = self._any("article") or self._any("main")
         frame = _Frame(tag, hidden=tag in HIDDEN,
-                       chrome=tag in CHROME or bool(classes & self.ignore_classes),
+                       chrome=tag in CHROME or ignored,
+                       template=ignored or (tag in CHROME and not (tag == "header" and in_content)),
+                       invisible="hidden" in a or bool(_HIDDEN_STYLE.search(a.get("style", "")))
+                       or bool(classes & self.hidden_classes),
                        article=tag == "article", main=tag == "main")
         if tag == "article":
             self._saw_article = True
@@ -90,6 +107,10 @@ class _Extractor(HTMLParser):
             self._jsonld = []
         if tag == "h1" and self._h1 is None and not self._any("hidden"):
             self._h1 = []
+            if frame.invisible or self._any("invisible"):
+                self.d.h1_hidden += 1
+        if tag == "title" and not self._any("hidden"):
+            self.d.titles += 1
         if tag == "p" and self._h1_done and self.d.first_paragraph is None and self._para is None \
                 and not self._any("hidden"):
             self._para = (a.get("class", ""), [])
@@ -100,8 +121,18 @@ class _Extractor(HTMLParser):
             self.d.has_data_nosnippet = True
         if tag == "meta" and a.get("name", "").lower() in ROBOTS_NAMES:
             self.d.robots.append(a.get("content", "").lower())
+        elif tag == "meta" and a.get("name", "").lower() == "description":
+            self.d.descriptions.append(_squash(a.get("content", "")))
+        elif tag == "link":
+            rel = a.get("rel", "").lower().split()
+            if "canonical" in rel:
+                self.d.canonicals.append(a.get("href", "").strip())
+            elif "alternate" in rel and "hreflang" in a:
+                self.d.hreflang.append((a["hreflang"].strip(), a.get("href", "").strip()))
         elif tag == "img" and "alt" not in a:
             self.d.images_without_alt += 1
+        elif tag == "img" and self._h1 is not None:
+            self._h1.append(a["alt"])  # a logo with alt text is a valid h1
         elif tag == "a" and a.get("href"):
             href = a["href"]
             self.d.anchors.append((href, a.get("rel", "").lower()))
@@ -142,12 +173,14 @@ class _Extractor(HTMLParser):
         if self._jsonld is not None:
             self._jsonld.append(data)
             return
-        if self._in("title"):
+        if self._in("title") and not self._any("hidden"):  # an <svg><title> is not the page title
             self._title.append(data)
             return
         if self._any("hidden"):
             return
         self._text.append(data)
+        if not self._any("template"):
+            self._content.append(data)
         if self._h1 is not None:
             self._h1.append(data)
         if self._para is not None:
@@ -161,7 +194,8 @@ class _Extractor(HTMLParser):
     def _add_jsonld(self, raw):
         try:
             obj = json.loads(raw)
-        except ValueError:
+        except ValueError as e:
+            self.d.jsonld_broken.append((str(e), raw))
             return
         self.d.jsonld.extend(_flatten_jsonld(obj))
 
@@ -169,6 +203,7 @@ class _Extractor(HTMLParser):
         if self._para is not None:
             self._finish_paragraph()
         self.d.text = _squash(" ".join(self._text))
+        self.d.content_text = _squash(" ".join(self._content))
         prose = self._article_text if self._saw_article else self._main_text
         self.d.prose_text = _squash(" ".join(prose))
         self.d.prose_links = self._article_links if self._saw_article else self._main_links
@@ -187,9 +222,10 @@ def _squash(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def extract(html: str, ignore_classes=()) -> PageData:
-    """Parse `html` once. Links and text inside elements with a class in `ignore_classes` are not prose."""
-    p = _Extractor(ignore_classes)
+def extract(html: str, ignore_classes=(), hidden_classes=()) -> PageData:
+    """Parse `html` once. Links and text inside elements with a class in `ignore_classes` are not prose; elements with
+    a class in `hidden_classes` are hidden by a stylesheet this parser does not read."""
+    p = _Extractor(ignore_classes, hidden_classes)
     p.feed(html)
     p.close()
     return p.result()

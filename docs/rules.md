@@ -9,8 +9,11 @@ Every rule has an id, a default level and a reason. Levels are set per site in `
   search index.
 
 Some issues are *advisory*: they warn even when their rule blocks (R15 below its target, T2 in its warning band, C1
-gaps). With `check --new PATH`, the page-quality rules (R13, T1, T2) judge only the new pages and block. Old pages
+gaps, a repeated canonical in R17, anything about descriptions in R19). With `check --new PATH`, the page-quality rules (R13, T1, T2) judge only the new pages and block. Old pages
 below the bar are reported, new ones are not let in.
+
+All rules compare site paths, so `/a`, `/a/`, `/a/index.html` and `https://your.site/a#x` are the same page, in the
+HTML, in the sitemap and in `geo.json`.
 
 ## Discovery files (R1-R8)
 
@@ -20,28 +23,34 @@ old branch removes it and nothing visibly breaks.
 | Id | Default | What it checks | Why | Source |
 |---|---|---|---|---|
 | R1 | block | `robots.txt` has a `Content-Signal` line (`search`, `ai-input`, `ai-train` set to `yes`/`no`) and a `Sitemap:` on the site's host | Crawlers read the usage preference from robots.txt. Without the line they have no signal, and without the Sitemap line they have to guess the page list | [contentsignals.org](https://contentsignals.org/), [Google: sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) |
-| R2 | block | `llms.txt` starts with an H1, names the brand, names every look-alike in `site.confused_with`, plus any `must_contain` patterns | A model that confuses two similar names mixes their facts. Saying "this is not X" in the file agents read first is the cheapest fix | [llmstxt.org](https://llmstxt.org/) |
+| R2 | warn | `llms.txt` starts with an H1, names the brand, names every look-alike in `site.confused_with`, plus any `must_contain` patterns | A model that confuses two similar names mixes their facts. Saying "this is not X" in the file agents read first is the cheapest fix. It only warns: Google says its AI features do not need this file | [llmstxt.org](https://llmstxt.org/) |
 | R3 | off | `agents.md` exists and matches `must_contain` | A literal instruction a user can paste into their assistant ("connect X to this assistant, then check it works") | |
 | R4 | off | `auth.md` exists and mentions OAuth (configurable) | Agents learn how to authenticate without parsing HTML | |
 | R5 | off | `.well-known/ai-catalog.json` is valid JSON, has entries, and every entry has `representativeQueries` | A catalog of resources for agents. An entry without example queries is hard to match to a question | |
 | R6 | off | `.well-known/mcp/server-card.json` is valid JSON and mentions `mcp_url` | MCP discovery without touching the HTML | |
-| R7 | block | `index.md` exists (the home page in Markdown); with `all_pages`, every page has one | Agents read Markdown more cheaply and more reliably than HTML | |
+| R7 | warn | `index.md` exists (the home page in Markdown); with `all_pages`, every page has one | Agents read Markdown more cheaply and more reliably than HTML. No search engine asks for it, so it only warns | |
 | R8 | off | the search index (`path`) is valid JSON and lists every indexable page | An agent can search the whole site in one request. A stale index is worse than none: it answers confidently from an old site | |
 
-## Pages (R9-R15)
+## Pages (R9-R20)
 
 What lets an AI search feature quote a page, attribute it and date it. R9 to R12 follow Google's guidance on AI
-features; R13 to R15 are habits that make a page and its publisher easy to pick as a source.
+features; R13 to R15 are habits that make a page and its publisher easy to pick as a source; R16 to R20 are the
+template faults that break many pages at once and that a browser never shows.
 
 | Id | Default | What it checks | Why | Source |
 |---|---|---|---|---|
 | R9 | block | No indexable page has `nosnippet`, `max-snippet:0` or a `data-nosnippet` attribute | Only pages that are indexed **and** snippet-eligible can be shown as a link in AI Overviews and AI Mode. One stray `nosnippet` in a template removes a page silently | [Google: AI features](https://developers.google.com/search/docs/appearance/ai-features), [robots meta tag](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) |
-| R10 | block | Every indexable page has an `h1`, at least `min_words` visible words (script, style, SVG excluded) and an `alt` attribute on every `<img>` (empty is fine for decoration) | Important content must be text, not only in images | [Google: AI features](https://developers.google.com/search/docs/appearance/ai-features), [image SEO](https://developers.google.com/search/docs/appearance/google-images) |
-| R11 | block | Every article (JSON-LD `Article`, `BlogPosting`, `TechArticle`, `NewsArticle`) has `author` in JSON-LD, the author's name visible, and a link to the author page **from the body** | Author and publisher data support trust. A link in the site footer does not say who wrote this page | [Google: article structured data](https://developers.google.com/search/docs/appearance/structured-data/article) |
+| R10 | block | Every indexable page has an `h1` that is not empty or hidden, at least `min_words` words **of its own** (script, style, SVG, menus, header, footer and asides excluded) and an `alt` attribute on every `<img>` (empty is fine for decoration). More than one `h1` is advisory. Author pages have their own minimum in R11 | Important content must be text, not only in images. Counting the menu would make an empty page look full. Hidden means the `hidden` attribute, an inline style or a class in `hidden_classes`: stylesheets are not read | [Google: AI features](https://developers.google.com/search/docs/appearance/ai-features), [image SEO](https://developers.google.com/search/docs/appearance/google-images) |
+| R11 | block | Every article (JSON-LD `Article`, `BlogPosting`, `TechArticle`, `NewsArticle`) has `author` in JSON-LD, the author's name visible, and a link to the author page **from the body**. That page exists, is indexable and has `min_author_words` words of its own; a missing `Person` there is advisory. With `author.pages`, each article is held to the names in its own JSON-LD | Author and publisher data support trust. A link in the site footer does not say who wrote this page, and a byline that leads to an empty page says nothing either | [Google: article structured data](https://developers.google.com/search/docs/appearance/structured-data/article) |
 | R12 | block | `datePublished <= dateModified <= today`, and the sitemap `lastmod` equals `dateModified` | Dates should change only when content changes. A `lastmod` that does not follow the page ends up ignored | [Google: publication dates](https://developers.google.com/search/docs/appearance/publication-dates), [sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) |
 | R13 | warn | Each guide receives at least `min_inbound` links from the **prose** of other guides or articles. Menus, headers, footers, asides and blocks with a class in `ignore_link_classes` do not count | Internal links in sentences tell a crawler what a page is about. Auto-generated "related" blocks give every page the same links and carry no context | [Google: crawlable links](https://developers.google.com/search/docs/crawling-indexing/links-crawlable) |
 | R14 | warn | Each guide's first paragraph after the `h1`: its **first sentence** has at most `max_first_sentence_words` words, it does not open with filler ("welcome", "in this guide"...), and, if `answer_class` is set, it carries that class | AI answers lift passages, not pages, and the first sentence is what gets lifted | |
 | R15 | block | The home page JSON-LD has an `Organization` with at least `min_sameas` https `sameAs` links; advisory below `target_sameas` | "One name, one address": the site points at each of its own profiles and each profile points back, so an engine can tell they are one entity | [Google: organization structured data](https://developers.google.com/search/docs/appearance/structured-data/organization) |
+| R16 | block | Every JSON-LD block on an indexable page parses as JSON | A line break or a trailing comma inside one field drops the whole block: the article loses its author and dates and nothing on the page shows it. R11 and R12 also report an article whose block is broken, instead of skipping it | [Google: structured data policies](https://developers.google.com/search/docs/appearance/structured-data/sd-policies) |
+| R17 | block | At most one canonical value per page, absolute, not empty, on this site and pointing at the page itself. Pointing at another page is allowed if that page is indexable and this one is out of the sitemap. The same canonical twice, or none, is advisory | Two canonicals that disagree are both ignored, and an empty or malformed one names a page that does not exist | [Google: canonical URLs](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) |
+| R18 | block | Every internal link, menus and footers included, leads to a page or file in the folder being published. A link that goes through `_redirects` is advisory. Reported per target, most linked first. `ignore` lists path prefixes served by something else | A renamed page stays in a shared block and every page that carries the block links to a 404 | [Google: crawlable links](https://developers.google.com/search/docs/crawling-indexing/links-crawlable) |
+| R19 | block | Every indexable page has exactly one `<title>`, different from the rest. A missing, repeated or shared meta description is advisory | A template that forgets the title field names every page the same. A missing description is milder: the search engine writes its own | [Google: title links](https://developers.google.com/search/docs/appearance/title-link), [snippets](https://developers.google.com/search/docs/appearance/snippet) |
+| R20 | block | On pages with `hreflang`: every alternate has a URL and a valid language code, one URL per language, the page lists itself, and each internal alternate is indexable and links back. A missing `x-default` is advisory. Pages without `hreflang` are not judged | Alternates that do not link back can be ignored, and a template that prints the tag for a translation that does not exist leaves it empty on every page | [Google: localized versions](https://developers.google.com/search/docs/specialty/international/localized-versions) |
 
 ## Publish gates (G1-G3)
 
@@ -49,7 +58,7 @@ They stop a deploy that would ship less site than is already live.
 
 | Id | Default | What it checks | Why | Source |
 |---|---|---|---|---|
-| G1 | block | The sitemap lists exactly the indexable pages on disk: nothing missing, nothing extra, no noindex page | A sitemap generated from a different tree than the one deployed is the first symptom of a bad build | |
+| G1 | block | The sitemap lists exactly the indexable pages on disk: nothing missing, nothing extra, no noindex page. A page whose canonical is another page may be left out | A sitemap generated from a different tree than the one deployed is the first symptom of a bad build | |
 | G2 | block | No page in the sitemap carries `noindex` | Asking a crawler to index a page that says "do not index me" wastes the crawl and hides the mistake | |
 | G3 | block | Every path in the inventory of what is live today still exists in the folder being published | A deploy from a stale branch can replace a large site with a small one. A CDN keeps serving the old pages from cache for days, so nobody notices until they drop out of the index. Save `inventory` after every good deploy and point `inventory` at it (a file or a URL) | |
 

@@ -25,8 +25,8 @@ class Example(unittest.TestCase):
         code, out = cli("check", SITE, "--format", "json", "--today", "2026-12-11")
         status = {r["id"]: r["status"] for r in json.loads(out)}
         self.assertEqual(code, 1)
-        self.assertEqual(sorted(k for k, v in status.items() if v == "fail"), ["G3", "R10", "R11", "R12", "R8", "R9"])
-        self.assertEqual(sorted(k for k, v in status.items() if v == "warn"), ["C1", "R13", "R14", "R15", "T1", "T2"])
+        self.assertEqual(sorted(k for k, v in status.items() if v == "fail"), ["G3", "R10", "R11", "R12", "R16", "R17", "R18", "R20", "R8", "R9"])
+        self.assertEqual(sorted(k for k, v in status.items() if v == "warn"), ["C1", "R13", "R14", "R15", "R19", "T1", "T2"])
 
     def test_clean_subset_passes(self):
         code, out = cli("check", SITE, "--only", "R1,R2,R7,G1,G2", "--today", "2026-12-11")
@@ -65,7 +65,7 @@ class Example(unittest.TestCase):
 
     def test_rules_lists_every_rule(self):
         code, out = cli("rules", "--config", str(EXAMPLE / "geo.json"))
-        self.assertEqual(len(out.strip().splitlines()), 21)
+        self.assertEqual(len(out.strip().splitlines()), 26)
 
 
 if __name__ == "__main__":

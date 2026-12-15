@@ -5,10 +5,13 @@ import re
 from typing import List, Optional, Set
 
 from ..core import Context, Issue, summarize
+from ..urls import normalize_path, site_path
+from .head import canonical_elsewhere
 
 
 def sitemap_urls(sitemap: str, site_url: str) -> Set[str]:
-    return {u.strip().replace(site_url, "") or "/" for u in re.findall(r"<loc>([^<]+)</loc>", sitemap)}
+    """Site paths in the sitemap. A URL on another host is kept whole, so it shows up as not on disk."""
+    return {site_path(u, site_url) or u.strip() for u in re.findall(r"<loc>([^<]+)</loc>", sitemap)}
 
 
 def _sitemap(ctx: Context):
@@ -17,13 +20,15 @@ def _sitemap(ctx: Context):
 
 
 def sitemap_matches_disk(ctx: Context) -> List[Issue]:
-    """G1: the sitemap lists exactly the indexable pages on disk, no more and no fewer."""
+    """G1: the sitemap lists exactly the indexable pages on disk, no more and no fewer. A page whose canonical is
+    another page does not have to be listed."""
     listed = _sitemap(ctx)
     if listed is None:
         return [Issue("sitemap.xml is missing")]
     on_disk = set(ctx.site.indexable)
     noindex = set(ctx.site.pages) - on_disk
-    issues = [f"missing from sitemap: {u}" for u in sorted(on_disk - listed)]
+    issues = [f"missing from sitemap: {u}" for u in sorted(on_disk - listed)
+              if not canonical_elsewhere(ctx, u)]
     issues += [f"in sitemap but {'noindex' if u in noindex else 'not on disk'}: {u}"
                for u in sorted(listed - on_disk)]
     return summarize(issues)
@@ -52,7 +57,7 @@ def read_inventory(ctx: Context) -> Optional[Set[str]]:
         if not path.exists():
             raise FileNotFoundError(f"inventory {path} does not exist")
         text = path.read_text(encoding="utf-8")
-    return {ln.strip() for ln in text.splitlines() if ln.strip().startswith("/")}
+    return {normalize_path(ln.strip()) for ln in text.splitlines() if ln.strip().startswith("/")}
 
 
 def inventory_lines(ctx: Context) -> List[str]:

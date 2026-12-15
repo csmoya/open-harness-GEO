@@ -16,10 +16,11 @@ python3 -m geo_harness panel authority example/authority-sample.csv --config exa
 |---|---|---|
 | `/` | R10, R15 minimum (2 `sameAs`) | R15 target (4): advisory |
 | `/guides/export-notes-to-markdown/` | Everything: the reference guide | |
-| `/guides/export-notes-as-markdown-files/` | R11, R12 | T2: competes with the guide above (similarity 0.59); R13: only 1 prose link in |
-| `/guides/sync-notes-between-devices/` | R11 | R12: sitemap `lastmod` behind `dateModified`; R14: filler opener, 43-word first sentence, no `answer` class |
-| `/guides/encrypt-your-notes/` | R12 | R9 `max-snippet:0`; R10 image without `alt`; R11 byline without a link; R13 its only inbound links sit in "related" blocks, which do not count; T1 67-character title |
+| `/guides/export-notes-as-markdown-files/` | R11, R12 | T2: competes with the guide above (similarity 0.59); R13: only 1 prose link in; R17: two canonicals that disagree |
+| `/guides/sync-notes-between-devices/` | R11 | R12: sitemap `lastmod` behind `dateModified`; R14: filler opener, 43-word first sentence, no `answer` class; R18: links to `/guides/old-pricing-plans/`, which no longer exists |
+| `/guides/encrypt-your-notes/` | R12 | R9 `max-snippet:0`; R10 image without `alt`; R11 byline without a link; R13 its only inbound links sit in "related" blocks, which do not count; T1 67-character title; R16: a trailing comma in its FAQ block; R20: a Spanish alternate with no URL |
 | `/guides/what-is-a-backlink-graph/` | Everything | R8: missing from `search-index.json` |
+| `/guides/` | R17 | R19: no meta description (advisory) |
 | `/drafts/new-editor/` | `noindex` and outside the sitemap, which G1 accepts | |
 
 `published-pages.txt` is the inventory of what is "live": it still lists `/guides/old-pricing-plans/`, which no
