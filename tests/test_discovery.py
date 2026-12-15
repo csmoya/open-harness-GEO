@@ -98,6 +98,10 @@ class MarkdownAndSearch(SiteCase, unittest.TestCase):
         self.assertIn("/a/", issues[0].message)
         self.assertNotIn("/x/", issues[0].message)
 
+    def test_search_index_without_trailing_slash_passes(self):
+        files = {"index.html": page(), "a/index.html": page(), "search-index.json": '["/", "/a"]'}
+        self.assertEqual(discovery.search_index(self.ctx(files)), [])
+
     def test_search_index_with_absolute_urls_passes(self):
         files = {"index.html": page(), "a/index.html": page(),
                  "search-index.json": json.dumps({"pages": ["https://example.com/", "https://example.com/a/"]})}

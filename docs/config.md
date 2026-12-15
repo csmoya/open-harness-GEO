@@ -16,6 +16,7 @@ Relative paths inside the file are resolved from the file's own directory.
 | `site.confused_with` | list of strings | `[]` | R2 (llms.txt must say the site is not each of these), `profiles` (flags mentions) |
 | `author.name` | string or null | `null` | R11: must be visible on every article |
 | `author.page` | path or null | `null` | R11: every article body must link to it |
+| `author.pages` | path prefix or null | `null` | R11 on a site with several authors: the section where author pages live (`/author/`). Use it instead of `name` and `page` |
 | `article_types` | list | `Article`, `BlogPosting`, `TechArticle`, `NewsArticle` | R11, R12, R13: which JSON-LD types count as an article |
 
 ## Guides
@@ -26,6 +27,7 @@ Relative paths inside the file are resolved from the file's own directory.
 |---|---|---|---|
 | `guides` | list of `{prefix, lang}` | `[{"prefix": "/guides/", "lang": "en"}]` | A page is a guide if its path starts with a prefix (the prefix itself is the section index, not a guide). `lang` keeps T2 from comparing pages in different languages |
 | `ignore_link_classes` | list | `related`, `next`, `breadcrumbs` | Links inside elements with these classes are navigation, not prose (R11, R13, C1). `nav`, `header`, `footer` and `aside` are always ignored |
+| `hidden_classes` | list | `[]` | Classes your stylesheet hides (`display: none`). R10 uses them to tell a hidden `h1`, because the checks do not read CSS |
 | `title_suffix` | string | `""` | Removed from `<title>` before T1 and T2 (e.g. `" \| Acme Notes"`) |
 | `target_queries` | `{path: query}` | `{}` | T1 (the title must contain the query's words), T2 (two pages with the same query always clash) |
 | `entities` | list | `[]` | Product or tool names. T2 only compares pages that name the same entities, or where one names none |
@@ -45,9 +47,11 @@ Relative paths inside the file are resolved from the file's own directory.
 | R7 | `all_pages` (`false`): require `index.md` next to every page, not only the home page |
 | R8 | `path` (`"search-index.json"`) |
 | R10 | `min_words` (`100`) |
+| R11 | `min_author_words` (`30`): what the author page must say, menus excluded |
 | R13 | `min_inbound` (`2`), `exclude_sources` (`[]`): path prefixes whose links do not count (changelogs, news) |
 | R14 | `max_first_sentence_words` (`35`), `answer_class` (`null`), `filler_openers` (`welcome`, `in this guide`, `in this article`, `in this post`) |
 | R15 | `min_sameas` (`2`, blocks), `target_sameas` (`4`, advisory) |
+| R18 | `ignore` (`["/cdn-cgi/"]`): path prefixes that are not in the folder on purpose (an app, a proxy) |
 | G3 | `inventory` (`null`): file path or URL with the paths that are live today, one per line |
 | T1 | `max_length` (`60`) |
 | T2 | `block_at` (`0.45`), `warn_at` (`0.25`) |

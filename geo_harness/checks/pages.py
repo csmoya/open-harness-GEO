@@ -1,4 +1,4 @@
-"""R9-R15: per-page checks so that an AI search feature can quote, attribute and date a page.
+"""R9-R16: per-page checks so that an AI search feature can quote, attribute and date a page.
 
 R9-R12 come from Google's "AI features and your website" and gen-AI attribution guidance; R13-R15 are
 site-level habits that make a page and its publisher easy to pick as a source.
@@ -6,12 +6,14 @@ site-level habits that make a page and its publisher easy to pick as a source.
 from __future__ import annotations
 
 import datetime
+import html
 import re
 from typing import Dict, List, Optional
 
 from ..core import Context, Issue, advisory, summarize
 from ..extract import types_of, words
 from ..site import Page
+from ..urls import site_path
 
 _FIRST_SENTENCE = re.compile(r"(?<=[.!?…])\s+(?=[A-Z0-9ÁÉÍÓÚÑ¿¡«\"“])")
 
@@ -46,48 +48,120 @@ def snippet_eligible(ctx: Context) -> List[Issue]:
 
 # R10 -----------------------------------------------------------------------------------------------
 def text_content(ctx: Context) -> List[Issue]:
-    """What matters is text: an h1, a minimum of visible words, and an alt attribute on every image."""
+    """What matters is text: one visible h1, a minimum of words of its own, and an alt attribute on every image.
+
+    Menus, header, footer and asides do not count as words: they are the same on every page, and a template with a
+    long menu would make an empty page look full."""
     minimum = ctx.params("R10")["min_words"]
 
     def judge(url, page):
         d, reasons = page.data, []
         if not d.h1:
             reasons.append("no h1")
-        n = len(words(d.text))
-        if n < minimum:
-            reasons.append(f"{n} visible words, minimum {minimum}")
+        elif not any(d.h1):
+            reasons.append("empty h1")
+        elif d.h1_hidden >= len(d.h1):
+            reasons.append("the h1 is hidden")
+        n = len(words(d.content_text))
+        if n < minimum and not is_author_page(ctx, url):  # R11 has its own minimum for those
+            reasons.append(f"{n} words of its own, minimum {minimum}")
         if d.images_without_alt:
             reasons.append(f"{d.images_without_alt} img without alt")
         return reasons
-    return _per_page(ctx.site.indexable, judge)
+    issues = _per_page(ctx.site.indexable, judge)
+    several = [f"{u} ({len(p.data.h1)} h1)" for u, p in ctx.site.indexable.items() if len(p.data.h1) > 1]
+    return issues + [advisory(i.message) for i in summarize(several)]
 
 
 # R11 -----------------------------------------------------------------------------------------------
+def is_author_page(ctx: Context, url: str) -> bool:
+    cfg = ctx.config["author"]
+    section = cfg.get("pages")
+    return url == cfg.get("page") or bool(section and url.startswith(section) and url != section)
+
+
+def article_authors(art: dict) -> List[dict]:
+    """The usable authors of an article: objects with a name or an @id."""
+    authors = art.get("author")
+    authors = authors if isinstance(authors, list) else [authors]
+    return [a for a in authors if isinstance(a, dict) and (a.get("name") or a.get("@id"))]
+
+
 def authorship(ctx: Context) -> List[Issue]:
-    """Every article names its author in JSON-LD and on the page, and links to the author page from its body
-    (a link in the site menu or footer does not count)."""
-    name, author_page = ctx.config["author"].get("name"), ctx.config["author"].get("page")
+    """Every article names its author in JSON-LD and on the page, and links from its body to an author page that says
+    something (a link in the site menu or footer does not count).
+
+    One author: author.name + author.page. Several: author.pages, the section where author pages live; each article
+    is then held to the names in its own JSON-LD."""
+    cfg = ctx.config["author"]
+    name, author_page, section = cfg.get("name"), cfg.get("page"), cfg.get("pages")
     types = ctx.config["article_types"]
+    linked = set()
 
     def judge(url, page):
         art = article_of(page, types)
         if art is None:
-            return []
+            return _unreadable_article(page, types)
         reasons = []
-        author = art.get("author")
-        author = author[0] if isinstance(author, list) and author else author
-        if not (isinstance(author, dict) and (author.get("name") or author.get("@id"))):
+        authors = article_authors(art)
+        if not authors:
             reasons.append("no author in JSON-LD")
-        if name and name not in page.data.text:
+        names = [name] if name else [html.unescape(str(a["name"])) for a in authors if a.get("name")] if section else []
+        if any(n not in page.data.text for n in names):
             reasons.append("author name not visible")
-        if author_page and not any(_same_path(h, author_page, ctx.config.site_url) for h in page.data.prose_links):
-            reasons.append(f"no byline link to {author_page}")
+        targets = {ctx.config.site_path(h, url) for h in page.data.prose_links}
+        if author_page:
+            found = targets & {author_page}
+        elif section:
+            found = {t for t in targets if t and t.startswith(section) and t != section}
+        else:
+            return reasons
+        linked.update(found)
+        if not found:
+            reasons.append(f"no byline link to {author_page or section}")
         return reasons
+    issues = _per_page(ctx.site.indexable, judge)
+    return issues + _author_pages(ctx, linked)
+
+
+def _author_pages(ctx: Context, linked) -> List[Issue]:
+    """The page behind the byline exists, is indexable and says who the author is."""
+    minimum = ctx.params("R11")["min_author_words"]
+    bad, no_schema = [], []
+    for url in sorted(linked):
+        page = ctx.site.pages.get(url)
+        if page is None:
+            bad.append(f"author page {url} does not exist")
+            continue
+        n = len(words(page.data.content_text))
+        if not page.indexable:
+            bad.append(f"author page {url} is noindex")
+        if n < minimum:
+            bad.append(f"author page {url} has {n} words of its own, minimum {minimum}")
+        if not any(_has_person(o) for o in page.data.jsonld):
+            no_schema.append(f"author page {url} has no Person in its JSON-LD")
+    return summarize(bad) + [advisory(i.message) for i in summarize(no_schema)]
+
+
+def _has_person(obj) -> bool:
+    main = obj.get("mainEntity")
+    return "Person" in types_of(obj) or (isinstance(main, dict) and "Person" in types_of(main))
+
+
+def _unreadable_article(page: Page, article_types) -> List[str]:
+    """A broken block hides the article from every other check: say so instead of skipping the page."""
+    pattern = re.compile(r'"(' + "|".join(map(re.escape, article_types)) + r')"')
+    if any(pattern.search(raw) for _, raw in page.data.jsonld_broken):
+        return ["its article JSON-LD does not parse"]
+    return []
+
+
+# R16 -----------------------------------------------------------------------------------------------
+def valid_jsonld(ctx: Context) -> List[Issue]:
+    """Every JSON-LD block parses. An invalid one is dropped whole, and nothing on the page shows it."""
+    def judge(url, page):
+        return [error for error, _ in page.data.jsonld_broken]
     return _per_page(ctx.site.indexable, judge)
-
-
-def _same_path(href: str, path: str, site_url: str) -> bool:
-    return href.replace(site_url, "").split("#")[0].split("?")[0] == path
 
 
 # R12 -----------------------------------------------------------------------------------------------
@@ -105,7 +179,7 @@ def sitemap_lastmods(sitemap: str, site_url: str) -> Dict[str, str]:
         loc = re.search(r"<loc>\s*([^<]+?)\s*</loc>", block)
         mod = re.search(r"<lastmod>\s*([^<]+?)\s*</lastmod>", block)
         if loc and mod:
-            out[loc.group(1).replace(site_url, "") or "/"] = mod.group(1)
+            out[site_path(loc.group(1), site_url) or loc.group(1)] = mod.group(1)
     return out
 
 
@@ -120,7 +194,7 @@ def honest_dates(ctx: Context) -> List[Issue]:
     def judge(url, page):
         art = article_of(page, types)
         if art is None:
-            return []
+            return _unreadable_article(page, types)
         pub, mod = parse_date(art.get("datePublished")), parse_date(art.get("dateModified"))
         if pub is None or mod is None:
             return ["missing datePublished or dateModified"]
@@ -146,7 +220,7 @@ def inbound_counts(ctx: Context, targets) -> Dict[str, set]:
         if source.startswith(excluded) or not _has_prose(ctx, source, page):
             continue
         for href in set(page.data.prose_links):
-            target = href.replace(ctx.config.site_url, "").split("#")[0].split("?")[0]
+            target = ctx.config.site_path(href, source)
             if target in counts and target != source:
                 counts[target].add(source)
     return counts

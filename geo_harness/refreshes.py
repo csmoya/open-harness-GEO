@@ -26,6 +26,7 @@ from typing import Dict, List, Optional
 
 from .extract import words
 from .site import Site
+from .urls import site_path
 
 
 def read_export(path, site_url: str) -> Dict[str, dict]:
@@ -36,7 +37,7 @@ def read_export(path, site_url: str) -> Dict[str, dict]:
         if len(row) < 5:
             continue
         num = lambda s: float(s.replace("%", "").replace(",", ".") or 0)  # noqa: E731
-        url = row[0].replace(site_url, "") or "/"
+        url = site_path(row[0], site_url) or row[0]
         out[url] = {"clicks": num(row[1]), "impressions": num(row[2]), "position": num(row[4])}
     return out
 

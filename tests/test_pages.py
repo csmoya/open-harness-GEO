@@ -1,7 +1,7 @@
 import unittest
 
 from geo_harness.checks import pages
-from tests.helpers import WORDS, SiteCase, article, guide, page
+from tests.helpers import WORDS, SiteCase, article, author_page, guide, page
 
 SITEMAP = ("<urlset><url><loc>https://example.com/guides/a/</loc><lastmod>{}</lastmod></url>"
            "<url><loc>https://example.com/</loc><lastmod>2026-01-01</lastmod></url></urlset>")
@@ -35,6 +35,40 @@ class Text(SiteCase, unittest.TestCase):
         ctx = self.ctx({"index.html": page(body=body, h1="Heading")}, {"rules": {"R10": {"level": "block", "min_words": 10}}})
         self.assertEqual(pages.text_content(ctx), [])
 
+    def msg(self, html, config=None):
+        return " | ".join(i.message for i in pages.text_content(self.ctx({"index.html": html}, config)))
+
+    def test_menu_and_footer_do_not_fill_an_empty_page(self):
+        html = page(body=f"<header>{WORDS}</header><nav>{WORDS}</nav><p>No items found.</p><footer>{WORDS}</footer>")
+        self.assertIn("4 words of its own", self.msg(html))
+
+    def test_header_inside_the_content_counts(self):
+        self.assertEqual(self.msg(page(body=f"<main><header>{WORDS}</header></main>")), "")
+
+    def test_empty_h1(self):
+        self.assertIn("empty h1", self.msg(page(h1=None, body=f"<h1> </h1><p>{WORDS}</p>")))
+
+    def test_h1_made_of_an_image_with_alt(self):
+        self.assertEqual(self.msg(page(h1=None, body=f'<h1><img src="l.svg" alt="Acme"></h1><p>{WORDS}</p>')), "")
+
+    def test_hidden_h1(self):
+        for attr in ('style="display: none"', 'style="visibility:hidden"', "hidden", 'class="seo-title"'):
+            with self.subTest(attr=attr):
+                html = page(h1=None, body=f"<h1 {attr}>Title</h1><p>{WORDS}</p>")
+                self.assertIn("h1 is hidden", self.msg(html, {"hidden_classes": ["seo-title"]}))
+        self.assertIn("h1 is hidden", self.msg(page(h1=None, body=f"<div hidden><h1>T</h1></div><p>{WORDS}</p>")))
+
+    def test_one_visible_h1_among_hidden_ones_is_enough_and_several_only_warn(self):
+        html = page(h1=None, body=f"<h1 hidden>a</h1><h1>b</h1><p>{WORDS}</p>")
+        issues = pages.text_content(self.ctx({"index.html": html}))
+        self.assertEqual([(i.advisory, i.message) for i in issues], [(True, "/ (2 h1)")])
+
+    def test_author_pages_are_left_to_r11(self):
+        self.assertEqual(pages.text_content(self.ctx({"about/ada/index.html": page(body="short bio")})), [])
+        ctx = self.ctx({"author/bo/index.html": page(body="bio"), "author/index.html": page(body="list")},
+                       {"author": {"pages": "/author/"}})
+        self.assertEqual([i.message.split()[0] for i in pages.text_content(ctx)], ["/author/"])
+
     def test_many_pages_are_summarized(self):
         files = {f"p{i}/index.html": page(h1=None, body=WORDS) for i in range(8)}
         issues = pages.text_content(self.ctx(files))
@@ -42,32 +76,99 @@ class Text(SiteCase, unittest.TestCase):
         self.assertIn("3 more", issues[-1].message)
 
 
+ADA = {"about/ada/index.html": author_page()}
+
+
 class Authorship(SiteCase, unittest.TestCase):
     def test_complete_article_passes(self):
-        self.assertEqual(pages.authorship(self.ctx({"guides/a/index.html": guide(WORDS)})), [])
+        self.assertEqual(pages.authorship(self.ctx({**ADA, "guides/a/index.html": guide(WORDS)})), [])
 
     def test_pages_without_article_are_skipped(self):
         self.assertEqual(pages.authorship(self.ctx({"index.html": page(body=WORDS)})), [])
 
     def test_missing_jsonld_author(self):
         html = guide(WORDS, jsonld=article(author=False))
-        self.assertIn("no author in JSON-LD", pages.authorship(self.ctx({"guides/a/index.html": html}))[0].message)
+        self.assertIn("no author in JSON-LD", pages.authorship(self.ctx({**ADA, "guides/a/index.html": html}))[0].message)
 
     def test_author_list_with_id_is_fine(self):
         art = article(author=False)
         art["author"] = [{"@id": "https://example.com/#ada"}]
-        self.assertEqual(pages.authorship(self.ctx({"guides/a/index.html": guide(WORDS, jsonld=art)})), [])
+        self.assertEqual(pages.authorship(self.ctx({**ADA, "guides/a/index.html": guide(WORDS, jsonld=art)})), [])
 
     def test_name_not_visible_and_link_only_in_footer(self):
         html = page(body='<article><p>text</p></article><footer><a href="/about/ada/">about</a></footer>', jsonld=[article()])
-        msg = pages.authorship(self.ctx({"guides/a/index.html": html}))[0].message
+        msg = pages.authorship(self.ctx({**ADA, "guides/a/index.html": html}))[0].message
         self.assertIn("author name not visible", msg)
         self.assertIn("no byline link", msg)
 
     def test_absolute_author_link_counts(self):
         html = page(body='<article><p>By <a href="https://example.com/about/ada/#top">Ada Park</a></p></article>',
                     jsonld=[article()])
-        self.assertEqual(pages.authorship(self.ctx({"guides/a/index.html": html})), [])
+        self.assertEqual(pages.authorship(self.ctx({**ADA, "guides/a/index.html": html})), [])
+
+    def test_author_page_must_exist_be_indexable_and_say_something(self):
+        for ada, expected in (({}, "does not exist"), ({"about/ada/index.html": author_page(robots="noindex")}, "noindex"),
+                              ({"about/ada/index.html": author_page(body="No items found.")}, "words of its own")):
+            with self.subTest(expected=expected):
+                issues = pages.authorship(self.ctx({**ada, "guides/a/index.html": guide(WORDS)}))
+                self.assertIn(expected, issues[0].message)
+                self.assertFalse(issues[0].advisory)
+
+    def test_author_page_words_do_not_include_the_menu(self):
+        ada = page(h1="Ada", body=f"<nav>{WORDS}</nav><p>hi</p>", jsonld=[{"@type": "Person"}])
+        issues = pages.authorship(self.ctx({"about/ada/index.html": ada, "guides/a/index.html": guide(WORDS)}))
+        self.assertIn("2 words", issues[0].message)
+
+    def test_author_page_at_the_minimum_passes(self):
+        ada = author_page(body=" ".join(["w"] * 28))  # + 2 words in the h1 = 30
+        self.assertEqual(pages.authorship(self.ctx({"about/ada/index.html": ada, "guides/a/index.html": guide(WORDS)})), [])
+
+    def test_author_page_without_person_only_warns_and_profilepage_counts(self):
+        bare = {"about/ada/index.html": author_page(jsonld=()), "guides/a/index.html": guide(WORDS)}
+        issues = pages.authorship(self.ctx(bare))
+        self.assertTrue(issues[0].advisory)
+        self.assertIn("no Person", issues[0].message)
+        profile = [{"@type": "ProfilePage", "mainEntity": {"@type": "Person", "name": "Ada Park"}}]
+        files = {"about/ada/index.html": author_page(jsonld=profile), "guides/a/index.html": guide(WORDS)}
+        self.assertEqual(pages.authorship(self.ctx(files)), [])
+
+    def test_broken_article_is_reported_not_skipped(self):
+        html = page(body=f"<article>{WORDS}</article>",
+                    head='<script type="application/ld+json">{"@type": "Article",}</script>')
+        ctx = self.ctx({"guides/a/index.html": html, "sitemap.xml": SITEMAP.format("2026-02-01")})
+        for check in (pages.authorship, pages.honest_dates):
+            self.assertIn("does not parse", check(ctx)[0].message)
+
+    def test_broken_block_of_another_type_is_left_to_r16(self):
+        html = page(body=WORDS, head='<script type="application/ld+json">{"@type": "FAQPage",}</script>')
+        self.assertEqual(pages.authorship(self.ctx({"index.html": html})), [])
+
+
+class SeveralAuthors(SiteCase, unittest.TestCase):
+    CFG = {"author": {"pages": "/author/"}}
+
+    def post(self, *names, link="/author/bo", byline=None):
+        art = article(author=False)
+        art["author"] = [{"@type": "Person", "name": n} for n in names]
+        text = byline or " and ".join(names)
+        return page(body=f'<article><p>By <a href="{link}">{text}</a></p></article>', jsonld=[art])
+
+    def check(self, html):
+        files = {"blog/a/index.html": html, "author/bo/index.html": author_page(), "author/index.html": page()}
+        return [i.message for i in pages.authorship(self.ctx(files, self.CFG))]
+
+    def test_each_article_is_held_to_its_own_authors(self):
+        self.assertEqual(self.check(self.post("Bo Lind")), [])
+        self.assertEqual(self.check(self.post("Bo Lind", "Cy Ray")), [])
+
+    def test_one_of_two_authors_not_visible(self):
+        self.assertIn("not visible", self.check(self.post("Bo Lind", "Cy Ray", byline="Bo Lind"))[0])
+
+    def test_escaped_name_matches_the_visible_one(self):
+        self.assertEqual(self.check(self.post("Bo &amp; Co")), [])
+
+    def test_link_to_the_section_index_is_not_a_byline(self):
+        self.assertIn("no byline link to /author/", self.check(self.post("Bo Lind", link="/author/"))[0])
 
 
 class Dates(SiteCase, unittest.TestCase):
@@ -104,6 +205,25 @@ class Dates(SiteCase, unittest.TestCase):
 
     def test_no_sitemap(self):
         self.assertIn("sitemap.xml", pages.honest_dates(self.ctx({"index.html": page()}))[0].message)
+
+
+class JsonLd(SiteCase, unittest.TestCase):
+    def test_broken_block_and_valid_block(self):
+        bad = page(head='<script type="application/ld+json">{"a": 1,}</script>')
+        issues = pages.valid_jsonld(self.ctx({"a/index.html": bad, "b/index.html": page(jsonld=[{"@type": "Thing"}])}))
+        self.assertEqual(len(issues), 1)
+        self.assertTrue(issues[0].message.startswith("/a/ ("))
+
+
+class NoTrailingSlash(SiteCase, unittest.TestCase):
+    """A CMS that publishes /guides/a instead of /guides/a/ gets the same verdicts."""
+
+    def test_dates_and_inbound_links(self):
+        sm = "<url><loc>https://example.com/guides/a</loc><lastmod>2026-02-01</lastmod></url>"
+        self.assertEqual(pages.honest_dates(self.ctx({"guides/a/index.html": guide(WORDS), "sitemap.xml": sm})), [])
+        files = {f"guides/{s}/index.html": guide(WORDS, links=["/guides/c", "https://example.com/guides/c?x=1"]) for s in "ab"}
+        files["guides/c/index.html"] = guide(WORDS)
+        self.assertFalse(any("/guides/c/" in i.message for i in pages.inbound_links(self.ctx(files))))
 
 
 class InboundLinks(SiteCase, unittest.TestCase):

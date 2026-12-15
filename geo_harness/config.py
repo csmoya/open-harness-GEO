@@ -6,26 +6,33 @@ import json
 from pathlib import Path
 from typing import Optional
 
+from .urls import normalize_path, site_path
+
 LEVELS = ("block", "warn", "off")
 
 # Default level and parameters of every rule. docs/rules.md explains each one.
 DEFAULT_RULES = {
     "R1": {"level": "block"},
-    "R2": {"level": "block", "must_contain": []},
+    "R2": {"level": "warn", "must_contain": []},
     "R3": {"level": "off", "must_contain": []},
     "R4": {"level": "off", "must_contain": ["OAuth"]},
     "R5": {"level": "off"},
     "R6": {"level": "off", "mcp_url": None},
-    "R7": {"level": "block", "all_pages": False},
+    "R7": {"level": "warn", "all_pages": False},
     "R8": {"level": "off", "path": "search-index.json"},
     "R9": {"level": "block"},
     "R10": {"level": "block", "min_words": 100},
-    "R11": {"level": "block"},
+    "R11": {"level": "block", "min_author_words": 30},
     "R12": {"level": "block"},
     "R13": {"level": "warn", "min_inbound": 2, "exclude_sources": []},
     "R14": {"level": "warn", "max_first_sentence_words": 35, "answer_class": None,
             "filler_openers": ["welcome", "in this guide", "in this article", "in this post"]},
     "R15": {"level": "block", "min_sameas": 2, "target_sameas": 4},
+    "R16": {"level": "block"},
+    "R17": {"level": "block"},
+    "R18": {"level": "block", "ignore": ["/cdn-cgi/"]},
+    "R19": {"level": "block"},
+    "R20": {"level": "block"},
     "G1": {"level": "block"},
     "G2": {"level": "block"},
     "G3": {"level": "block", "inventory": None},
@@ -40,10 +47,11 @@ NEW_PAGE_RULES = ("R13", "T1", "T2")
 
 DEFAULTS = {
     "site": {"url": "https://example.com", "brand": "", "confused_with": []},
-    "author": {"name": None, "page": None},
+    "author": {"name": None, "page": None, "pages": None},
     "guides": [{"prefix": "/guides/", "lang": "en"}],
     "article_types": ["Article", "BlogPosting", "TechArticle", "NewsArticle"],
     "ignore_link_classes": ["related", "next", "breadcrumbs"],
+    "hidden_classes": [],
     "title_suffix": "",
     "target_queries": {},
     "entities": [],
@@ -59,6 +67,10 @@ DEFAULTS = {
 
 class ConfigError(ValueError):
     pass
+
+
+def _norm_key(key: str) -> str:
+    return normalize_path(key) if key.startswith("/") else key
 
 
 def deep_merge(base: dict, override: dict) -> dict:
@@ -78,6 +90,18 @@ class Config:
         self.data = deep_merge(DEFAULTS, data or {})
         self.base_dir = Path(base_dir or ".")
         self._validate()
+        self._normalize_paths()
+
+    def _normalize_paths(self):
+        """/guides/x and /guides/x/ in geo.json name the same page."""
+        d = self.data
+        d["target_queries"] = {_norm_key(k): v for k, v in d["target_queries"].items()}
+        d["reviewed_pairs"] = [{**x, "pair": [normalize_path(u) for u in x["pair"]]}
+                               if isinstance(x, dict) and "pair" in x else x for x in d["reviewed_pairs"]]
+        d["coverage"] = {t: {**s, "pages": [normalize_path(u) for u in s["pages"]]}
+                         if isinstance(s, dict) and "pages" in s else s for t, s in d["coverage"].items()}
+        if d["author"].get("page"):
+            d["author"]["page"] = normalize_path(d["author"]["page"])
 
     def _validate(self):
         for rid, params in self.data["rules"].items():
@@ -93,6 +117,10 @@ class Config:
     @property
     def site_url(self) -> str:
         return self.data["site"]["url"].rstrip("/")
+
+    def site_path(self, href: str, page: str = "/") -> Optional[str]:
+        """The site path `href` points to when found on `page`, or None if it leaves the site."""
+        return site_path(href, self.site_url, page)
 
     @property
     def brand(self) -> str:

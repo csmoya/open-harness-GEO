@@ -9,6 +9,7 @@ import re
 from typing import List
 
 from ..core import Context, Issue
+from ..urls import normalize_path
 
 CONTENT_SIGNAL_KEYS = {"search", "ai-input", "ai-train"}
 
@@ -134,7 +135,7 @@ def search_index(ctx: Context) -> List[Issue]:
     data, issues = _json_file(ctx, relpath)
     if issues:
         return issues
-    listed = set(re.findall(r'"(/[^"]*)"', json.dumps(data)))
-    listed |= {u.replace(ctx.config.site_url, "") for u in re.findall(r'"(https?://[^"]+)"', json.dumps(data))}
+    listed = {ctx.config.site_path(u) for u in re.findall(r'"(https?://[^"]+)"', json.dumps(data))}
+    listed |= {normalize_path(u) for u in re.findall(r'"(/[^"]*)"', json.dumps(data))}
     missing = [u for u in ctx.site.indexable if u not in listed]
     return [Issue(f"{relpath} is stale: {len(missing)} page(s) missing, e.g. {', '.join(missing[:3])}")] if missing else []
