@@ -71,4 +71,6 @@ def no_page_disappears(ctx: Context) -> List[Issue]:
     if live is None:
         return [Issue("no inventory configured (rules.G3.inventory): cannot tell what is live today")]
     gone = sorted(live - set(ctx.site.pages))
-    return summarize([f"would 404: {u}" for u in gone])
+    hidden = sorted(live.intersection(ctx.site.pages) - set(ctx.site.indexable))
+    return ([Issue(f"would 404: {u}", url=u) for u in gone]
+            + [Issue(f"previously indexable page now has noindex: {u}", url=u) for u in hidden])

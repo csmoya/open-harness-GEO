@@ -35,9 +35,12 @@ def text(results: List[Result], title: str, color=None, show_off=False) -> str:
             continue
         label = _paint(r.status, f"{LABEL[r.status]:<5}", color)
         lines.append(f"  {label} {r.rule.id:<4} {r.rule.title}")
-        for issue in r.issues:
+        ordered = sorted(r.issues, key=lambda i: i.advisory)
+        for issue in ordered[:5]:
             mark = "~ " if issue.advisory and r.status == "fail" else ""
             lines.append(f"              {mark}{issue.message}")
+        if len(ordered) > 5:
+            lines.append(f"              ... and {len(ordered) - 5} more issue(s)")
     lines += ["", verdict(results)]
     return "\n".join(lines)
 
@@ -54,5 +57,5 @@ def markdown(results: List[Result], title: str) -> str:
 
 def as_json(results: List[Result]) -> str:
     return json.dumps([{"id": r.rule.id, "title": r.rule.title, "level": r.level, "status": r.status,
-                        "issues": [{"message": i.message, "advisory": i.advisory} for i in r.issues]}
+                        "issues": [{"message": i.message, "advisory": i.advisory, "url": i.url} for i in r.issues]}
                        for r in results], indent=2, ensure_ascii=False)

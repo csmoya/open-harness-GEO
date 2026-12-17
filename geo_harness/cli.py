@@ -4,13 +4,16 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
+import json
 import sys
 from pathlib import Path
 from typing import List, Optional
 
 from . import __version__, panel, report
 from .config import Config, ConfigError, find_config, load
+from .cohorts import cohorts
 from .core import Context
+from .exports import metrics_report
 from .live import bots, http, profiles
 from .refreshes import RefreshLog, read_export
 from .rules import RULES, run
@@ -111,8 +114,19 @@ def cmd_profiles(args) -> int:
     return 1 if failed or cross else 0
 
 
+def cmd_cohorts(args) -> int:
+    print(json.dumps(cohorts(args.csv, args.as_of), indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_metrics(args) -> int:
+    result = metrics_report(args.csv, args.grain)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_panel(args) -> int:
-    config = _config_for(args)
+    config = _config_for(args, Path(args.site) if args.site else None)
     cfg = config["panel"]
     if args.action == "template":
         engines = args.engines.split(",") if args.engines else cfg["engines"]
@@ -122,15 +136,29 @@ def cmd_panel(args) -> int:
         w.writerows(rows)
         return 0
     if not args.csv:
-        print("panel summary/authority need a CSV file")
+        print("panel summary/urls/authority need a CSV file")
         return 2
     rows = panel.read_csv(args.csv)
-    if args.action == "summary":
+    if args.action in ("summary", "urls"):
+        required = {"date", "engine", "variant", "mentions", "cites"}
+        if args.action == "urls":
+            required.update(("prompt_id", "repetition", "sources"))
+        if rows and not required <= rows[0].keys():
+            raise ValueError(f"missing panel columns: {sorted(required - rows[0].keys())}")
         rows = panel.answered(rows)
         if not rows:
-            print("No answered rows (mentions must be 0 or 1).")
+            print("No answered rows (record mentions or cites as 0 or 1).")
             return 1
-        print(panel.format_summary(rows, cfg["own_domains"]))
+        if args.action == "urls":
+            ctx = _context(args) if args.site else None
+            checks = run(ctx, ["R9", "R10", "R14"]) if ctx else []
+            errors = [r for r in checks if any(i.message.startswith("could not run:") for i in r.issues)]
+            if errors:
+                raise ValueError(errors[0].issues[0].message)
+            data = panel.url_report(rows, cfg, config.site_url, checks, ctx.site if ctx else None)
+            print(json.dumps(data, indent=2, ensure_ascii=False))
+        else:
+            print(panel.format_summary(rows, cfg["own_domains"]))
         return 0
     gap = panel.authority_gap(rows)
     if not gap:
@@ -210,8 +238,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("site", nargs="?", help="site directory, to cross-check the home page sameAs")
     p.set_defaults(func=cmd_profiles)
 
-    p = with_config(sub.add_parser("panel", help="AI answer panel: template, summary, authority"))
-    p.add_argument("action", choices=("template", "summary", "authority"))
+    p = sub.add_parser("cohorts", help="compare publication weeks at 14 and 28 days")
+    p.add_argument("csv")
+    p.add_argument("--as-of", type=datetime.date.fromisoformat, required=True, help="YYYY-MM-DD")
+    p.set_defaults(func=cmd_cohorts)
+
+    p = sub.add_parser("metrics", help="validate one search export and print JSON")
+    p.add_argument("grain", choices=("pages", "daily", "bing-ai"))
+    p.add_argument("csv")
+    p.set_defaults(func=cmd_metrics)
+
+    p = with_config(sub.add_parser("panel", help="AI answer panel: template, summary, urls, authority"))
+    p.add_argument("--site", help="urls: check expected pages against the local build")
+    p.add_argument("action", choices=("template", "summary", "urls", "authority"))
     p.add_argument("csv", nargs="?")
     p.add_argument("--engines")
     p.add_argument("--repetitions", type=int, default=3)
@@ -237,6 +276,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (ConfigError, FileNotFoundError) as e:
+    except (ConfigError, FileNotFoundError, ValueError, csv.Error) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

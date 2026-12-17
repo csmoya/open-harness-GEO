@@ -86,6 +86,14 @@ class Refreshes(SiteCase, unittest.TestCase):
         after = {"/guides/a/": {"impressions": 20}, "/guides/c/": {"impressions": 10}}
         self.assertIn("noise", self.log().measure(before, after)[0])
 
+    def test_missing_after_is_not_a_drop_to_zero(self):
+        self.log().register("/guides/a/", "edit", self.baseline(), 1)
+        after = self.baseline()
+        del after["/guides/a/"]
+        self.assertIn("cannot measure", self.log().measure(self.baseline(), after)[0])
+        after["/guides/a/"] = {"impressions": 0}
+        self.assertIn("-100%", self.log().measure(self.baseline(), after)[0])
+
     def test_measure_without_baseline(self):
         self.log().register("/guides/a/", "rewrite", self.baseline(), 1)
         self.assertIn("cannot measure", self.log().measure({}, {})[0])

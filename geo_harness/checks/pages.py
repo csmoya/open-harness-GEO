@@ -31,19 +31,21 @@ def _per_page(pages: Dict[str, Page], judge) -> List[Issue]:
     for url, page in pages.items():
         reasons = judge(url, page)
         if reasons:
-            bad.append(f"{url} ({', '.join(reasons)})")
-    return summarize(bad)
+            bad.append(Issue(f"{url} ({', '.join(reasons)})", url=url))
+    return bad
 
 
 # R9 ------------------------------------------------------------------------------------------------
 def snippet_eligible(ctx: Context) -> List[Issue]:
     """No indexable page opts out of snippets: only snippet-eligible pages can be linked from AI answers."""
-    def judge(url, page):
+    issues = []
+    for url, page in ctx.site.indexable.items():
         d = page.data
-        if re.search(r"nosnippet|max-snippet\s*:\s*0\b", d.robots_directives) or d.has_data_nosnippet:
-            return ["blocks snippets"]
-        return []
-    return _per_page(ctx.site.indexable, judge)
+        if re.search(r"nosnippet|max-snippet\s*:\s*0\b", d.robots_directives):
+            issues.append(Issue(f"{url} (blocks snippets)", url=url))
+        elif d.has_data_nosnippet:
+            issues.append(Issue(f"{url} (review sections excluded by data-nosnippet)", advisory=True, url=url))
+    return issues
 
 
 # R10 -----------------------------------------------------------------------------------------------

@@ -14,6 +14,7 @@ class Issue:
     """One problem. An advisory issue only warns, even when its rule blocks."""
     message: str
     advisory: bool = False
+    url: Optional[str] = None
 
 
 def advisory(message: str) -> Issue:
@@ -43,10 +44,6 @@ class Rule:
     group: str
 
 
-def summarize(urls_with_reasons: List[str], limit: int = 5) -> List[Issue]:
-    """Collapse many per-page problems into one readable issue per page, capped at `limit`."""
-    shown = [Issue(x) for x in urls_with_reasons[:limit]]
-    rest = len(urls_with_reasons) - limit
-    if rest > 0:
-        shown.append(Issue(f"... and {rest} more page(s)"))
-    return shown
+def summarize(urls_with_reasons: List[str]) -> List[Issue]:
+    """Retain every finding. Only the terminal renderer shortens long lists."""
+    return [Issue(message) for message in urls_with_reasons]
