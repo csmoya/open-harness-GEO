@@ -58,6 +58,38 @@ class Example(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("95% CI", out)
         self.assertNotIn("example.com\n", out)
+        self.assertIn("Why answers do not pick the brand", out)
+        self.assertIn("buyer     n=12", out)
+
+    def test_panel_gap_cited_and_collect(self):
+        csv_path, cfg = str(EXAMPLE / "panel-sample.csv"), str(EXAMPLE / "geo.json")
+        code, out = cli("panel", "gap", csv_path, "--config", cfg)
+        self.assertEqual(code, 0)
+        self.assertIn("forum", out)
+        self.assertNotIn("example.com/guides", out)
+        code, out = cli("panel", "cited", csv_path, "--config", cfg)
+        self.assertEqual(code, 0)
+        self.assertIn("15             https://example.com/guides/export-notes-to-markdown/", out)
+        tmp = Path(tempfile.mkdtemp())
+        shutil.copy(csv_path, tmp / "p.csv")
+        code, out = cli("panel", "collect", str(tmp / "p.csv"), "--config", cfg)  # no claude rows pending
+        self.assertEqual(code, 0)
+        self.assertIn("asked 0, saved 0", out)
+
+    def test_panel_duplicate_rows_conflict(self):
+        tmp = Path(tempfile.mkdtemp())
+        lines = (EXAMPLE / "panel-sample.csv").read_text().splitlines()
+        second = lines[1].replace(",1,1,quillpad", ",0,1,quillpad", 1)
+        (tmp / "p.csv").write_text("\n".join([lines[0], lines[1], second]) + "\n")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = cli("panel", "summary", str(tmp / "p.csv"), "--config", str(EXAMPLE / "geo.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("conflicting observations in rows 2 and 3", err.getvalue())
+        (tmp / "p.csv").write_text("\n".join([lines[0], lines[1], lines[1]]) + "\n")
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(cli("panel", "summary", str(tmp / "p.csv"), "--config", str(EXAMPLE / "geo.json"))[0], 0)
+        self.assertIn("duplicate observation, rows 2 and 3", err.getvalue())
 
     def test_missing_site_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()):

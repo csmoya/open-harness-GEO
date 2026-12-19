@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, panel, report
+from . import __version__, collect, panel, report
 from .config import Config, ConfigError, find_config, load
 from .cohorts import cohorts
 from .core import Context
@@ -82,7 +82,7 @@ def cmd_rules(args) -> int:
 def cmd_bots(args) -> int:
     config = _config_for(args)
     samples = bots.samples_from_config(config)
-    problems = bots.check(samples, robots_only=args.robots_only)
+    problems = bots.check(samples, robots_only=args.robots_only, articles=config["live"].get("articles"))
     for p in problems:
         print(f"FAIL {p}")
     pages = sum(len(v) for v in samples.values())
@@ -136,10 +136,13 @@ def cmd_panel(args) -> int:
         w.writerows(rows)
         return 0
     if not args.csv:
-        print("panel summary/urls/authority need a CSV file")
+        print("panel summary/urls/gap/cited/collect/authority need a CSV file")
         return 2
     rows = panel.read_csv(args.csv)
-    if args.action in ("summary", "urls"):
+    if args.action == "collect":
+        return _panel_collect(args, config, rows)
+    if args.action in ("summary", "urls", "gap", "cited"):
+        rows = panel.unique_observations(rows, lambda m: print(m, file=sys.stderr))
         required = {"date", "engine", "variant", "mentions", "cites"}
         if args.action == "urls":
             required.update(("prompt_id", "repetition", "sources"))
@@ -149,6 +152,14 @@ def cmd_panel(args) -> int:
         if not rows:
             print("No answered rows (record mentions or cites as 0 or 1).")
             return 1
+        own = panel.own_domains_of(cfg, config.site_url)
+        if args.action == "gap":
+            print(panel.format_gap(panel.lost_gap(rows, own)))
+            return 0
+        if args.action == "cited":
+            data = panel.cited_own(rows, own, http.resolve if args.live else None)
+            print(panel.format_cited(data))
+            return 0
         if args.action == "urls":
             ctx = _context(args) if args.site else None
             checks = run(ctx, ["R9", "R10", "R14"]) if ctx else []
@@ -167,6 +178,36 @@ def cmd_panel(args) -> int:
     print(f"{gap['date']}: own {gap['own']:g} · median of {gap['leaders']} leaders {gap['median_leaders']:g} · "
           f"lowest leader {gap['min_leaders']:g} · below {gap['below']} of {gap['leaders']}")
     return 0
+
+
+def _panel_collect(args, config, rows) -> int:
+    """Ask Claude the pending claude rows and write the CSV back (or to --out)."""
+    cfg = config["panel"]
+    names = [config.brand, *cfg.get("aliases", [])]
+    if not config.brand:
+        print("site.brand is empty: collect needs the brand name to fill mentions")
+        return 2
+    answers = Path(args.answers or Path(args.csv).with_suffix("").as_posix() + "-answers")
+    try:
+        result = collect.collect(rows, names, panel.own_domains_of(cfg, config.site_url), answers,
+                                 model=args.model, max_usd=args.max_usd,
+                                 suffix=cfg.get("collect_suffix", collect.DEFAULT_SUFFIX), limit=args.limit)
+    except (RuntimeError, FileNotFoundError) as e:
+        print(e)
+        return 2
+    if not result["asked"]:
+        print("asked 0, saved 0: no claude row with mentions and cites blank; nothing written")
+        return 0
+    out = Path(args.out or args.csv)
+    fields = list(dict.fromkeys([*panel.COLUMNS, *(rows[0].keys() if rows else [])]))
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    print(f"asked {result['asked']}, saved {result['saved']}, USD {result['usd']:.2f}; answers in {answers}; wrote {out}")
+    for failure in result["failed"]:
+        print(f"FAIL {failure}")
+    return 1 if result["failed"] else 0
 
 
 def cmd_refresh(args) -> int:
@@ -248,14 +289,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("csv")
     p.set_defaults(func=cmd_metrics)
 
-    p = with_config(sub.add_parser("panel", help="AI answer panel: template, summary, urls, authority"))
+    p = with_config(sub.add_parser("panel", help="AI answer panel: template, summary, urls, gap, cited, collect, authority"))
     p.add_argument("--site", help="urls: check expected pages against the local build")
-    p.add_argument("action", choices=("template", "summary", "urls", "authority"))
+    p.add_argument("action", choices=("template", "summary", "urls", "gap", "cited", "collect", "authority"))
     p.add_argument("csv", nargs="?")
     p.add_argument("--engines")
     p.add_argument("--repetitions", type=int, default=3)
     p.add_argument("--variants", default="base,brand")
     p.add_argument("--today")
+    p.add_argument("--live", action="store_true", help="cited: fetch each own URL to see if it redirects or fails")
+    p.add_argument("--model", default="sonnet", help="collect: Claude model")
+    p.add_argument("--max-usd", type=float, default=0.5, help="collect: budget per answer")
+    p.add_argument("--limit", type=int, help="collect: ask at most this many rows")
+    p.add_argument("--answers", help="collect: folder for the answers (default: <csv>-answers)")
+    p.add_argument("--out", help="collect: write the filled CSV here instead of over the input")
     p.set_defaults(func=cmd_panel)
 
     p = with_config(sub.add_parser("refresh", help="refreshes measured against a control group"))

@@ -63,7 +63,7 @@ DEFAULTS = {
     "coverage": {},
     "rules": DEFAULT_RULES,
     "live": {"samples": ["/"], "extra_hosts": {}, "profiles": []},
-    "panel": {"engines": [], "personas": {}, "prompts": [], "brand_prompts": [], "own_domains": []},
+    "panel": {"engines": [], "personas": {}, "prompts": [], "brand_prompts": [], "own_domains": [], "aliases": []},
     "refreshes": {"log": "refreshes.jsonl", "measure_after_days": 60, "control_days": 90,
                   "min_impressions": 30, "substantial_change": 0.30},
 }

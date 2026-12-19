@@ -29,8 +29,89 @@ and page-specific R9, R10 and R14 findings. A missing target or a disabled check
 that an engine can access the page.
 
 In addition to the template, the panel accepts Spanish headers `fecha,motor,prompt_id,variante,
-repeticion,prompt,menciona,cita,marcas,fuentes,exactitud,notas`. Use ISO dates and 1, 0 or a blank.
+repeticion,prompt,menciona,cita,marcas,fuentes,exactitud,notas`, plus `mercado`, `palabras`, `motivo`, `dato_erroneo`
+and `fuente_del_dato` for the newer columns. Use ISO dates and 1, 0 or a blank.
 For brand prompts use variant `brand` or `marca`, optionally with a language suffix like `marca-es`.
+
+## Why the brand loses a question
+
+```bash
+python3 -m geo_harness panel summary example/panel-sample.csv --config example/geo.json
+python3 -m geo_harness panel gap example/panel-sample.csv --config example/geo.json
+```
+
+A rate says how often the brand appears. It does not say what to do. For every answer that does not pick the
+brand, record one `lost_reason`:
+
+| lost_reason | What the answer did | First move |
+|---|---|---|
+| `open` | Picked no product at all | Publish the clearest answer to that exact question |
+| `absent` | Neither named nor cited the brand | Get onto the pages the answer reads, or publish the type of page it reads |
+| `cited-not-picked` | Read your page and picked someone else | Make the case on that page: who it is for, price, comparison, proof |
+| `named-not-picked` | Named the brand and picked someone else | Answer the objection the answer gives, on your page and at its source |
+| `misdescribed` | Got a fact about the brand wrong, and that is why | Fix the fact at the source the answer cites |
+
+The reason has to agree with the row: `absent` with mentions or cites at 1, `cited-not-picked` with cites 0,
+`named-not-picked` with mentions 0 or `misdescribed` without `wrong_claim` stop the command with the row number.
+Put what the answer gets wrong in `wrong_claim`, in a short sentence, and the URL it came from in `claim_source`.
+A wrong claim without a source usually means your own site does not state the fact plainly. A wrong claim with a
+source is fixed at that source: ask the publisher, edit the directory entry, answer in the thread.
+
+`panel gap` takes the lost answers (a `lost_reason`, or mentions 0 when none was recorded; brand prompts are left
+out) and lists, per question, the pages they read instead and the type of each. The ranking at the end shows the
+pages that come back across questions: those are your competition more than the brands they name. Answers that cite
+nothing are counted apart, because an answer from memory will not move soon with one new page.
+
+The type is read from the URL only: forum, video, reference, review-site, listicle, comparison, product,
+collection, pricing, article, home or page. Open the page before acting on it.
+
+## Do the URLs the answers cite still work?
+
+```bash
+python3 -m geo_harness panel cited example/panel-sample.csv --config example/geo.json --live
+```
+
+It counts every URL of yours that the answers cite (`site.url` and `panel.own_domains`, subdomains included), once
+per answer, grouped by host and language prefix. With `--live` it fetches each one with GET and says whether it
+answers, redirects to another address or fails. When half or more of your citations reach old or broken URLs, the
+engines are reading an older version of the site: redirect each broken URL to its closest live page and get the
+current URLs indexed before writing new pages. Without `--live` nothing is fetched.
+
+## Let Claude fill its own rows
+
+```bash
+python3 -m geo_harness panel template --engines claude --repetitions 3 --config geo.json > panel.csv
+python3 -m geo_harness panel collect panel.csv --config geo.json --max-usd 0.5
+```
+
+A subagent of your own session is not a buyer. It reads your project, your memory and your connectors, and any of
+them can name your brand. `panel collect` asks each pending row (engine `claude`, mentions and cites blank) in its
+own `claude -p` run, started in an empty temporary folder, with WebSearch and WebFetch as its only tools, in safe
+mode (no CLAUDE.md of yours or the project's, no skills, plugins, hooks or MCP servers), no user settings and no
+saved session. As a second guard it refuses to start when a CLAUDE.md sits in a folder above the temporary one;
+point `TMPDIR` somewhere else. A run that takes over 10 minutes is reported as failed and its row stays pending. Each answer is saved word for word next to the CSV
+(`<csv>-answers/`), and the row gets its sources, cites (any URL on your domains) and mentions (the brand or one of
+`panel.aliases` as a whole word). `notes` says the row was filled automatically: read the answer before trusting
+mentions, because a brand named in a warning counts as named. `lost_reason`, `accuracy` and `wrong_claim` stay for
+you. `--limit` asks only the first rows, `--model` picks the model, `--out` writes elsewhere. ChatGPT, Gemini and
+the rest are still filled by hand.
+
+## Write the questions per market
+
+A panel of translated questions measures the translation. Write each market's questions from scratch, the way a
+buyer there would type them: the words, the currency, the local alternatives, the local regulator. Ask one person
+from that market to read them. Set `market` on each prompt in `geo.json` (`us-en`, `ar-es`, `es-es`...) and keep a
+market's prompts in one file per run, because answers change by country even in the same language.
+
+Tag each prompt with `words`:
+
+- `category`: the words of the category, the ones in your title ("best Markdown note app", "CRM for law firms").
+- `buyer`: the words of the problem before the buyer knows the category ("my notes are a mess across three
+  laptops", "I keep losing track of client emails").
+
+The summary gives both rates side by side. A brand that wins category words and vanishes from buyer words has
+pages written for people who already know what to search for. Keep about a third of the prompts in buyer words, and
+never rewrite a prompt once the series has started: a new wording is a new prompt with a new id.
 
 ## Import one export at a time
 

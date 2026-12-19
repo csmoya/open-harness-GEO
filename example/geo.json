@@ -38,6 +38,12 @@
   "live": {
     "samples": ["/", "/guides/export-notes-to-markdown/", "/llms.txt"],
     "extra_hosts": {},
+    "articles": {
+      "https://example.com/guides/export-notes-to-markdown/": {
+        "h1": "How do I export my notes to Markdown?",
+        "phrase": "Open Settings, choose Export, pick Markdown and a folder"
+      }
+    },
     "profiles": [
       {"id": "social", "url": "https://example.org/@acmenotes", "type": "sameAs"},
       {"id": "code", "url": "https://example.net/acme-notes", "type": "sameAs"}
@@ -45,16 +51,17 @@
   },
   "panel": {
     "engines": ["chatgpt", "perplexity", "gemini"],
+    "aliases": ["AcmeNotes"],
     "own_domains": ["example.com"],
     "personas": {
       "student": "I am a student and take notes in every class. ",
       "developer": "I am a developer and keep my notes in git. "
     },
     "prompts": [
-      {"id": 1, "prompt": "Best note-taking app that stores notes as Markdown files"},
-      {"id": 2, "prompt": "How do I get my notes out of a note app without losing links?"},
-      {"id": 3, "expected_page": "/guides/encrypt-your-notes/", "prompt": "Note app with end-to-end encryption that still works offline"},
-      {"id": 4, "prompt": "Alternatives to proprietary note apps"}
+      {"id": 1, "market": "us-en", "words": "category", "prompt": "Best note-taking app that stores notes as Markdown files"},
+      {"id": 2, "market": "us-en", "words": "buyer", "prompt": "How do I get my notes out of a note app without losing links?"},
+      {"id": 3, "market": "us-en", "words": "category", "expected_page": "/guides/encrypt-your-notes/", "prompt": "Note app with end-to-end encryption that still works offline"},
+      {"id": 4, "market": "us-en", "words": "category", "prompt": "Alternatives to proprietary note apps"}
     ],
     "brand_prompts": [
       {"id": "b1", "prompt": "What is Acme Notes?"},

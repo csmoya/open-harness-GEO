@@ -79,6 +79,19 @@ class Robots(unittest.TestCase):
 
 
 class Check(unittest.TestCase):
+    def test_equal_size_substitute_is_identified_by_url_bot_and_missing_text(self):
+        url = "https://x.test/guide/"
+        markers = {url: {"h1": "A guide", "phrase": "Expected phrase"}}
+        good = b"<article><h1>A guide</h1><p>Expected phrase</p></article>"
+        for word, label in [(b"A guide", "heading"), (b"Expected phrase", "article text")]:
+            other = good.replace(word, b"x" * len(word))
+            fetch = lambda url, ua: (200, good if ua == bots.http.BROWSER_UA else other)
+            issues = bots.check({"https://x.test": ["/guide/"]}, fetch=fetch, read_robots=lambda h: OPEN,
+                                bots={"TestBot": "test"}, articles=markers)
+            self.assertEqual(len(issues), 1)
+            for detail in (url, "TestBot", label, word.decode()):
+                self.assertIn(detail, issues[0])
+
     def test_all_open(self):
         self.assertEqual(run(), [])
 

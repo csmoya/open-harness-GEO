@@ -53,7 +53,7 @@ Relative paths inside the file are resolved from the file's own directory.
 | R14 | `max_first_sentence_words` (`35`), `answer_class` (`null`), `filler_openers` (`welcome`, `in this guide`, `in this article`, `in this post`) |
 | R15 | `min_sameas` (`2`, blocks), `target_sameas` (`4`, advisory) |
 | R18 | `ignore` (`["/cdn-cgi/"]`): path prefixes that are not in the folder on purpose (an app, a proxy) |
-| G3 | `inventory` (`null`): file path or URL with the paths that are live today, one per line |
+| G3 | `inventory` (`null`): file path or URL with the paths that are live today, one per line. An empty inventory falls back to the live sitemap; `first_publish` (`false`) allows an empty one before the first publication (remove it afterwards) |
 | R22 | `min_specs` (`3`) |
 | R23 | `min_questions` (`1`) |
 | T1 | `max_length` (`60`) |
@@ -68,16 +68,19 @@ Default levels are listed in [`rules.md`](rules.md) and by `python3 -m geo_harne
 | `live.samples` | list of paths | Pages `bots` fetches on `site.url` |
 | `live.extra_hosts` | `{host: [paths]}` | More hosts to check (an app subdomain, docs) |
 | `live.profiles` | list of `{id, url, type, sameas?}` | `type` is `sameAs` (must appear in the home page's sameAs; `sameas` overrides the URL expected there, e.g. when `url` is an API endpoint) or `directory` (checked for a link back only) |
+| `live.articles` | `{absolute URL: {h1, phrase}}` | For sampled guides: the exact visible `h1` and a distinctive sentence of the body that bots must receive. A page of the same size with the wrong content (a login wall, a cookie page) fails. Update both when the guide changes |
 
 ## Panel
 
 | Key | Meaning |
 |---|---|
 | `panel.engines` | Default engines for `panel template` |
-| `panel.prompts` | `[{id, prompt}]`, category questions. Optional `expected_page` sets the target path for `panel urls` |
-| `panel.brand_prompts` | `[{id, prompt}]`, brand questions, optionally with `expected_page` |
+| `panel.prompts` | `[{id, prompt}]`, category questions. Optional `expected_page` sets the target path for `panel urls`; optional `market` (`us-en`, `ar-es`...) and `words` (`category` or `buyer`) are copied to every row by `panel template` |
+| `panel.brand_prompts` | `[{id, prompt}]`, brand questions, optionally with `expected_page` and `market` |
 | `panel.personas` | `{name: prefix}`, a sentence prepended to every prompt for that variant |
-| `panel.own_domains` | Excluded from the cited-sources ranking |
+| `panel.own_domains` | Excluded from the cited-sources ranking; with `site.url`, what `panel cited` and `panel gap` count as yours (subdomains included) |
+| `panel.aliases` | Other names of the brand for `panel collect` to recognise in an answer (`site.brand` always counts) |
+| `panel.collect_suffix` | Text `panel collect` appends to every prompt (default: a request to list the URLs used). Keep it fixed once the series starts |
 
 Keep the prompt text identical between runs. Changing a word changes the answers, and the series stops being
 comparable.

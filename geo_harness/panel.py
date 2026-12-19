@@ -1,10 +1,14 @@
 """AI answer panel: prompts x engines x repetitions, summarized with honest uncertainty.
 
 The panel is filled by hand or by an agent, one CSV row per answer. Columns:
-  date, engine, prompt_id, variant, repetition, prompt, mentions, cites, brands, sources, accuracy, notes
+  date, engine, prompt_id, variant, repetition, market, words, prompt, mentions, cites, brands, sources,
+  accuracy, lost_reason, wrong_claim, claim_source, notes
   mentions / cites: 1 or 0 (the answer names the brand / links the site)
   brands, sources: separated by ';'
+  market: where the buyer asks from (us-en, ar-es...); words: category | buyer (how the prompt is worded)
   accuracy (brand prompts only): correct | confused | invented
+  lost_reason (answers that do not pick the brand): open | absent | cited-not-picked | named-not-picked | misdescribed
+  wrong_claim / claim_source: what an answer gets wrong about the brand, and the URL it took it from
 
 Why it is built this way:
   - Answers vary run to run. Each rate comes with a 95% Wilson interval, and no change is judged before the
@@ -26,8 +30,17 @@ from urllib.parse import urlsplit
 
 from .urls import site_path
 
-COLUMNS = ["date", "engine", "prompt_id", "variant", "repetition", "prompt", "mentions", "cites",
-           "brands", "sources", "accuracy", "notes"]
+COLUMNS = ["date", "engine", "prompt_id", "variant", "repetition", "market", "words", "prompt", "mentions", "cites",
+           "brands", "sources", "accuracy", "lost_reason", "wrong_claim", "claim_source", "notes"]
+WORDS = ("category", "buyer")
+# Why an answer does not pick the brand, and the first move each reason calls for.
+LOST_REASONS = {
+    "open": "no product picked: publish the clearest answer to that exact question",
+    "absent": "brand neither named nor cited: be on the pages the answer reads, or publish the type of page it reads",
+    "cited-not-picked": "your page is read but does not make the case: who it is for, price, comparison, proof",
+    "named-not-picked": "named, others picked: answer the objection the answer gives, on your page and at its source",
+    "misdescribed": "a wrong fact about the brand is why: fix it at the source the answer cites",
+}
 MIN_DAYS = 30
 
 
@@ -47,18 +60,22 @@ def split_list(value: Optional[str]) -> List[str]:
 
 
 def domain(url: str) -> str:
+    """Host of a URL or bare domain, lower case, without www., port, fragment or credentials."""
     u = url.strip().lower()
-    for prefix in ("https://", "http://"):
-        if u.startswith(prefix):
-            u = u[len(prefix):]
-    u = u.split("/")[0].split("?")[0]
-    return u[4:] if u.startswith("www.") else u
+    try:
+        host = urlsplit(u if "://" in u else "//" + u).hostname or ""
+    except ValueError:
+        return ""
+    return host[4:] if host.startswith("www.") else host
 
 
 def template(cfg: dict, engines: List[str], repetitions: int, variants: List[str],
              today: Optional[datetime.date] = None) -> List[dict]:
     """Empty panel rows to fill: every prompt of every variant on every engine, `repetitions` times."""
     day = (today or datetime.date.today()).isoformat()
+    # market and words travel from geo.json to every row of the prompt.
+    meta = {(family, str(p["id"])): {k: p[k] for k in ("market", "words") if p.get(k)}
+            for family in ("prompts", "brand_prompts") for p in cfg[family]}
     rows = []
     for variant in variants:
         for pid, text in _prompts(cfg, variant):
@@ -66,7 +83,8 @@ def template(cfg: dict, engines: List[str], repetitions: int, variants: List[str
                 for r in range(1, repetitions + 1):
                     row = {c: "" for c in COLUMNS}
                     row.update(date=day, engine=engine, prompt_id=str(pid), variant=variant,
-                               repetition=str(r), prompt=text)
+                               repetition=str(r), prompt=text,
+                               **meta.get(("brand_prompts" if variant == "brand" else "prompts", str(pid)), {}))
                     rows.append(row)
     return rows
 
@@ -83,12 +101,32 @@ def _prompts(cfg: dict, variant: str) -> List[Tuple[str, str]]:
     return [(pid, prefix + text) for pid, text in base]
 
 
+def check_labels(line: int, r: dict) -> None:
+    """A label that contradicts the row is an error to fix, not a number to average."""
+    words, reason = r.get("words", ""), r.get("lost_reason", "")
+    if words not in ("",) + WORDS:
+        raise ValueError(f"row {line}: words must be {' or '.join(WORDS)} or blank")
+    if reason and reason not in LOST_REASONS:
+        raise ValueError(f"row {line}: lost_reason must be one of {', '.join(LOST_REASONS)}")
+    contradiction = {
+        "absent": r.get("mentions") == "1" or r.get("cites") == "1",
+        "cited-not-picked": r.get("cites") == "0",
+        "named-not-picked": r.get("mentions") == "0",
+        "misdescribed": not r.get("wrong_claim"),
+    }.get(reason)
+    if contradiction:
+        raise ValueError(f"row {line}: lost_reason {reason} contradicts mentions, cites or wrong_claim")
+    if r.get("claim_source") and not r.get("wrong_claim"):
+        raise ValueError(f"row {line}: claim_source needs the wrong_claim it is the source of")
+
+
 def answered(rows: Iterable[dict]) -> List[dict]:
     complete = []
     for line, r in enumerate(rows, 2):
         for field in ("mentions", "cites"):
             if r.get(field, "") not in ("", "0", "1"):
                 raise ValueError(f"row {line}: {field} must be 0, 1 or blank")
+        check_labels(line, r)
         if r.get("mentions") or r.get("cites"):
             if not all(r.get(k) for k in ("date", "engine", "variant")):
                 raise ValueError(f"row {line}: missing date, engine or variant")
@@ -115,8 +153,73 @@ def summary(rows: List[dict], by_date=False) -> List[dict]:
             "ci_mentions": wilson(mentions, nm), "ci_cites": wilson(cites, nc),
             "brands": Counter(b for r in rs for b in split_list(r.get("brands"))).most_common(8),
             "accuracy": dict(Counter(r["accuracy"] for r in rs if r.get("accuracy"))),
+            # Distinct questions, not answers: three repetitions of one cited prompt are one cited question.
+            "questions": len({_question(r) for r in rs if r.get("cites") in ("0", "1")} - {""}),
+            "cited_questions": len({_question(r) for r in rs if r.get("cites") == "1"} - {""}),
         })
     return out
+
+
+def _question(r: dict) -> str:
+    """Which question a row answers: its prompt_id, else its prompt text, else unknown ("")."""
+    return (r.get("prompt_id") or r.get("prompt") or "").strip()
+
+
+def unique_observations(rows: List[dict], warn=None) -> List[dict]:
+    """One row per (date, engine, prompt_id, variant, repetition). An identical repeat (a CSV imported twice) is
+    dropped with a warning; two different answers under one identity are an error."""
+    seen = {}
+    unique = []
+    for line, row in enumerate(rows, start=2):
+        key = tuple((row.get(f) or "").strip() for f in ("date", "engine", "prompt_id", "variant", "repetition"))
+        if not all(key):
+            unique.append(row)  # answered() reports what is missing
+            continue
+        if key in seen:
+            first, previous = seen[key]
+            if previous != row:
+                raise ValueError(f"conflicting observations in rows {first} and {line}: {key}")
+            if warn:
+                warn(f"duplicate observation, rows {first} and {line}")
+            continue
+        seen[key] = (line, row)
+        unique.append(row)
+    return unique
+
+
+def lost_reasons(rows: List[dict]) -> List[Tuple[str, int]]:
+    """Answers per lost_reason, most common first."""
+    return Counter(r["lost_reason"] for r in rows if r.get("lost_reason")).most_common()
+
+
+def by_words(rows: List[dict]) -> List[dict]:
+    """Mention and citation rates for prompts in category words against prompts in buyer words. A brand that wins
+    "best note app" and vanishes from "my notes are a mess across three laptops" has a words gap."""
+    out = []
+    for w in WORDS:
+        rs = [r for r in rows if r.get("words") == w]
+        if not rs:
+            continue
+        nm = sum(r.get("mentions") in ("0", "1") for r in rs)
+        nc = sum(r.get("cites") in ("0", "1") for r in rs)
+        m = sum(r.get("mentions") == "1" for r in rs)
+        c = sum(r.get("cites") == "1" for r in rs)
+        out.append({"words": w, "n": len(rs), "mentions": m, "n_mentions": nm, "ci_mentions": wilson(m, nm),
+                    "cites": c, "n_cites": nc, "ci_cites": wilson(c, nc)})
+    return out
+
+
+def wrong_claims(rows: List[dict]) -> List[dict]:
+    """Each wrong claim with the sources answers took it from. A claim with a source is fixed at that source; a
+    claim without one usually means your own site does not state the fact plainly."""
+    claims: Dict[str, Counter] = {}
+    for r in rows:
+        claim = (r.get("wrong_claim") or "").strip()
+        if claim:
+            claims.setdefault(claim, Counter())[(r.get("claim_source") or "").strip()] += 1
+    out = [{"claim": k, "answers": sum(v.values()), "sources": [(s or None, n) for s, n in v.most_common()]}
+           for k, v in claims.items()]
+    return sorted(out, key=lambda x: (-x["answers"], x["claim"]))
 
 
 def cited_sources(rows: List[dict], own_domains: Iterable[str] = ()) -> List[Tuple[str, int]]:
@@ -138,15 +241,31 @@ _MARKETPLACES = ("amazon.", "ebay.", "walmart.", "etsy.", "target.", "bestbuy.",
                  "mercadolivre.")
 
 
+# Third-party pages a site cannot publish itself: they become tasks (be listed, answer the thread, fix the fact).
+# Matched against whole words of the host (split on dots and hyphens): notes-review.example is a review site,
+# preview.example.com is not.
+_HOST_KINDS = (
+    ("forum", {"reddit", "quora", "stackexchange", "stackoverflow", "ycombinator", "forum", "forums", "community",
+               "discourse"}),
+    ("video", {"youtube", "youtu", "vimeo", "tiktok", "video", "videos"}),
+    ("reference", {"wikipedia", "wiki", "wikis"}),
+    ("review-site", {"g2", "capterra", "trustpilot", "producthunt", "getapp", "review", "reviews"}),
+)
+
+
 def page_type(url: str) -> str:
-    """What kind of page a cited URL is, from its host and path: product, collection, pricing, comparison,
-    article, home or page. A first pass to open and confirm, never a verdict."""
+    """What kind of page a cited URL is, from its host and path: forum, video, reference, review-site, product,
+    collection, comparison, listicle, pricing, article, home or page. A first pass to open and confirm."""
     try:
         parts = urlsplit(url if "://" in url else f"https://{url}")
     except ValueError:
         return "page"
     host = parts.netloc.lower().removeprefix("www.")
     path = parts.path.lower() or "/"
+    words = set(re.split(r"[.-]", host))
+    for kind, names in _HOST_KINDS:
+        if words & names:
+            return kind
     market = any(m in host for m in _MARKETPLACES)
     editorial = bool(_EDITORIAL.match(path)) or host.split(".")[0] in ("blog", "docs", "help", "support")
     if not editorial:
@@ -159,6 +278,8 @@ def page_type(url: str) -> str:
             return "collection"
     if re.search(r"(?:^|[/-])(?:vs|versus|compare|comparison|comparativa)(?:[/-]|$)", path):
         return "comparison"
+    if re.search(r"(?:^|[/-])(?:best|top|alternatives?|alternativas?|mejores)(?:[/-]|$)", path):
+        return "listicle"
     if re.search(r"/(?:pricing|precios|planes|plans)(?:/|$)", path):
         return "pricing"
     if editorial or host.split(".")[0] == "blog":
@@ -204,7 +325,8 @@ def read_csv(path) -> List[dict]:
         reader = csv.DictReader(f, strict=True)
         aliases = {"fecha": "date", "motor": "engine", "variante": "variant", "repeticion": "repetition",
                    "menciona": "mentions", "cita": "cites", "marcas": "brands", "fuentes": "sources",
-                   "exactitud": "accuracy", "notas": "notes"}
+                   "exactitud": "accuracy", "notas": "notes", "mercado": "market", "palabras": "words",
+                   "motivo": "lost_reason", "dato_erroneo": "wrong_claim", "fuente_del_dato": "claim_source"}
         if reader.fieldnames:
             reader.fieldnames = [aliases.get(k, k) for k in reader.fieldnames]
         if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
@@ -229,6 +351,23 @@ def format_summary(rows: List[dict], own_domains=()) -> str:
                      f"{rate(s, 'mentions')}  {rate(s, 'cites')}")
         if s["accuracy"]:
             lines.append(f"    brand accuracy: {s['accuracy']}")
+        if s["questions"]:
+            lines.append(f"    questions with a citation: {s['cited_questions']} of {s['questions']}")
+    words = by_words(rows)
+    if words:
+        lines.append("\nCategory words against buyer words:")
+        for w in words:
+            lines.append(f"  {w['words']:<9} n={w['n']:<3} {rate(w, 'mentions')}  {rate(w, 'cites')}")
+    reasons = lost_reasons(rows)
+    if reasons:
+        lines.append("\nWhy answers do not pick the brand (answers · first move):")
+        lines += [f"  {n:>3}  {k}: {LOST_REASONS[k]}" for k, n in reasons]
+    claims = wrong_claims(rows)
+    if claims:
+        lines.append("\nWhat answers get wrong about the brand (answers · source):")
+        for c in claims[:10]:
+            where = ", ".join(f"{s} ({n})" if s else f"no source ({n})" for s, n in c["sources"])
+            lines.append(f"  {c['answers']:>3}  {c['claim']} · {where}")
     lines.append("\nMost cited sources (answers citing them):")
     lines += [f"  {n:>3}  {d}" for d, n in cited_sources(rows, own_domains)[:15]]
     kinds = cited_page_types(rows)
@@ -238,6 +377,136 @@ def format_summary(rows: List[dict], own_domains=()) -> str:
     days = series_days(rows)
     if days < MIN_DAYS:
         lines.append(f"\nSeries spans {days} day(s): do not judge any change before day {MIN_DAYS}.")
+    return "\n".join(lines)
+
+
+def _own(url: str, domains) -> bool:
+    d = domain(url)
+    return any(d == o or d.endswith("." + o) for o in domains)
+
+
+def own_domains_of(cfg: dict, site_url: str) -> set:
+    return {domain(d) for d in cfg["own_domains"]} | {domain(site_url)}
+
+
+def lost_gap(rows: List[dict], own: Iterable[str]) -> dict:
+    """For each question the brand loses, the pages the answers read instead, and across questions the pages that
+    keep coming back. Those pages are the competition, more than the brands they name. A lost answer has a
+    lost_reason, or names the brand nowhere (mentions 0) when no reason was recorded."""
+    own = {domain(d) for d in own}
+    questions: Dict[str, dict] = {}
+    pages: Dict[str, set] = {}
+    for r in rows:
+        lost = bool(r.get("lost_reason")) or (not r.get("lost_reason") and r.get("mentions") == "0")
+        if not lost or r.get("variant", "").split("-")[0] in ("brand", "marca"):
+            continue
+        pid = r.get("prompt_id") or r.get("prompt", "")
+        q = questions.setdefault(pid, {"prompt_id": pid, "prompt": r.get("prompt", ""), "market": r.get("market", ""),
+                                       "answers": 0, "no_sources": 0, "reasons": Counter(), "pages": {}})
+        q["answers"] += 1
+        if r.get("lost_reason"):
+            q["reasons"][r["lost_reason"]] += 1
+        urls = {u.strip() for u in (r.get("sources") or "").split(";") if u.strip()}
+        if not urls:
+            q["no_sources"] += 1  # answered from memory: one new page will not move it soon
+        for u in urls:
+            if _own(u, own):
+                continue
+            q["pages"].setdefault(u, page_type(u))
+            pages.setdefault(u, set()).add(pid)
+    ranked = sorted(pages.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    return {
+        "questions": [dict(q, reasons=dict(q["reasons"]), pages=dict(sorted(q["pages"].items())))
+                      for q in sorted(questions.values(), key=lambda q: str(q["prompt_id"]))],
+        "pages": [{"url": u, "type": page_type(u), "domain": domain(u), "questions": sorted(ids)} for u, ids in ranked],
+        "page_types": cited_page_types([{"sources": ";".join(q["pages"])} for q in questions.values()]),
+    }
+
+
+def format_gap(gap: dict) -> str:
+    if not gap["questions"]:
+        return "No lost answers: record lost_reason, or mentions 0, on the answers that do not pick the brand."
+    lines = []
+    for q in gap["questions"]:
+        reasons = ", ".join(f"{k} {n}" for k, n in q["reasons"].items()) or "no reason recorded"
+        lines.append(f"{q['prompt_id']} [{q['market'] or '-'}] {q['answers']} lost ({reasons}) · {q['prompt']}")
+        if q["no_sources"]:
+            lines.append(f"    {q['no_sources']} answer(s) cited nothing: answered from memory, slow to move")
+        lines += [f"    {kind:<11} {url}" for url, kind in q["pages"].items()]
+    lines.append("\nPages read in most lost questions (questions · type · url):")
+    lines += [f"  {len(p['questions']):>3}  {p['type']:<11} {p['url']}" for p in gap["pages"][:15]]
+    if gap["page_types"]:
+        lines.append("\nPage types read for lost questions (questions citing one):")
+        lines += [f"  {n:>3}  {k}" for k, n in gap["page_types"]]
+    return "\n".join(lines)
+
+
+def _section(url: str) -> str:
+    """Host plus a language prefix: example.com/es/ and example.com/en/ are two versions of the site."""
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+    except ValueError:
+        return domain(url) + "/"
+    first = parts.path.strip("/").split("/")[0].lower()
+    lang = f"/{first}/" if re.fullmatch(r"[a-z]{2}(?:-[a-z]{2})?", first) else "/"
+    return domain(url) + lang
+
+
+def cited_own(rows: List[dict], own: Iterable[str], resolve=None) -> dict:
+    """Your own URLs the answers cite, counted once per answer, by version of the site. With `resolve(url)` ->
+    (status, final_url), each URL is fetched once: ok, redirected (answers read an old address) or broken."""
+    own = {domain(d) for d in own}
+    counts: Counter = Counter()
+    for r in rows:
+        for u in {u.strip() for u in (r.get("sources") or "").split(";") if u.strip()}:
+            if _own(u, own):
+                counts[u] += 1
+    urls = []
+    for u, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):  # most cited first, then by URL
+        entry = {"url": u, "citations": n, "section": _section(u)}
+        if resolve:
+            status, final = resolve(u)
+            same = _bare(final) == _bare(u)
+            entry.update(status=status, final_url=final,
+                         outcome="broken" if status == 0 or status >= 400 else ("ok" if same else "redirected"))
+        urls.append(entry)
+    sections: Dict[str, Counter] = {}
+    for e in urls:
+        c = sections.setdefault(e["section"], Counter())
+        c["citations"] += e["citations"]
+        if "outcome" in e:
+            c[e["outcome"]] += e["citations"]
+    return {"urls": urls, "sections": {k: dict(v) for k, v in sorted(sections.items(), key=lambda kv: -kv[1]["citations"])}}
+
+
+def _bare(url: str) -> str:
+    """Same page once the scheme, www., a trailing slash and index.html are set aside."""
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+    except ValueError:
+        return url
+    path = re.sub(r"/index\.html?$", "", parts.path).rstrip("/")
+    return f"{domain(url)}{path}{'?' + parts.query if parts.query else ''}"  # fragment and port set aside
+
+
+def format_cited(data: dict) -> str:
+    if not data["urls"]:
+        return "No answer cites your own site."
+    lines = ["Own URLs cited (citations · outcome · url):"]
+    for e in data["urls"]:
+        outcome = e.get("outcome", "")
+        moved = f" -> {e['final_url']}" if outcome == "redirected" else (f" ({e['status']})" if outcome == "broken" else "")
+        lines.append(f"  {e['citations']:>3}  {outcome:<10} {e['url']}{moved}")
+    lines.append("\nBy version of the site:")
+    for section, c in data["sections"].items():
+        extra = ", ".join(f"{k} {c[k]}" for k in ("ok", "redirected", "broken") if c.get(k))
+        lines.append(f"  {c['citations']:>3}  {section}{'  (' + extra + ')' if extra else ''}")
+    moved = sum(c.get("redirected", 0) + c.get("broken", 0) for c in data["sections"].values())
+    total = sum(c["citations"] for c in data["sections"].values())
+    if moved * 2 >= total and moved:
+        lines.append(f"\n{moved} of {total} citations reach old or broken URLs: the engines read an older version of "
+                     "the site. Redirect each broken URL to its closest live page and make sure the search indexes "
+                     "know the current URLs before writing new pages.")
     return "\n".join(lines)
 
 

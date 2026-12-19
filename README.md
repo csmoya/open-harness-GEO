@@ -200,7 +200,16 @@ personas) to fill by hand or with an agent. `panel summary` gives mention and ci
 Wilson intervals, brand accuracy (correct, confused, invented) and the domains cited most, which is your list of
 places to earn a mention. It also counts the type of page cited (product, category, pricing, comparison, article),
 read from each URL: whether answers settle your questions with product pages or with articles says which page to
-fix first. Short series display a reminder. The panel does not test trends. `panel authority` compares your
+fix first. Short series display a reminder. The panel does not test trends. For each answer that does not pick the
+brand you can record why (`lost_reason`: no product picked, brand absent, cited but not picked, named but not
+picked, misdescribed) and, when it gets the brand wrong, the wrong fact and the URL it came from; the summary counts
+both and names the first move for each reason. It also splits rates by `words`: prompts in category words ("best
+Markdown note app") against prompts in buyer words ("my notes are a mess across three laptops"). `panel gap` lists,
+per lost question, the pages the answers read instead, with their type (forum, review site, comparison, product...),
+and ranks the pages that come back across questions. `panel cited --live` fetches every URL of yours the answers cite
+and says which now redirect or fail: when most do, the engines are reading an older version of the site.
+`panel collect` fills the Claude rows itself, one `claude -p` run per answer from an empty temporary folder with
+only web search and fetch, so nothing of your project, memory or connectors leaks into the answer. `panel authority` compares your
 authority score with the median of the category leaders, using whatever metric you pick as long as it is the same one
 every time.
 
@@ -266,7 +275,8 @@ geo_harness/
   checks/             discovery (R1-R8), pages (R9-R16), head (R17, R19, R20), links (R18), products (R21-R23), publishing (G1-G3),
                       titles (T1), cannibalization (T2), coverage (C1)
   live/               http (the only network code), bots, profiles
-  panel.py            AI answer panel: template, Wilson intervals, sources, authority gap
+  panel.py            AI answer panel: template, Wilson intervals, sources, lost reasons, gap, authority gap
+  collect.py          panel rows answered by clean `claude -p` runs
   refreshes.py        refreshes measured against a control group
   exports.py          page and daily search exports
   cohorts.py          age-matched publication weeks
