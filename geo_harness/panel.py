@@ -18,9 +18,11 @@ from __future__ import annotations
 import csv
 import datetime
 import math
+import re
 import statistics
 from collections import Counter
 from typing import Dict, Iterable, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 COLUMNS = ["date", "engine", "prompt_id", "variant", "repetition", "prompt", "mentions", "cites",
            "brands", "sources", "accuracy", "notes"]
@@ -113,6 +115,52 @@ def cited_sources(rows: List[dict], own_domains: Iterable[str] = ()) -> List[Tup
     return c.most_common()
 
 
+# Sections whose paths are never a store, after an optional language prefix (/es/, /en-us/).
+_EDITORIAL = re.compile(r"^/(?:[a-z]{2}(?:[-_][a-z]{2})?/)?(?:blog|docs|documentation|developers?|api|help|support|"
+                        r"faq|guides?|learn|news|articles?|resources|academy|ayuda|soporte|guias?|noticias|articulos?|"
+                        r"recursos)(?:/|$)")
+_MARKETPLACES = ("amazon.", "ebay.", "walmart.", "etsy.", "target.", "bestbuy.", "aliexpress.", "mercadolibre.",
+                 "mercadolivre.")
+
+
+def page_type(url: str) -> str:
+    """What kind of page a cited URL is, from its host and path: product, collection, pricing, comparison,
+    article, home or page. A first pass to open and confirm, never a verdict."""
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+    except ValueError:
+        return "page"
+    host = parts.netloc.lower().removeprefix("www.")
+    path = parts.path.lower() or "/"
+    market = any(m in host for m in _MARKETPLACES)
+    editorial = bool(_EDITORIAL.match(path)) or host.split(".")[0] in ("blog", "docs", "help", "support")
+    if not editorial:
+        if (re.search(r"/(?:products?|productos?|produtos?)/[^/]+", path)
+                or re.search(r"/(?:dp|gp/product)/[a-z0-9]{10}(?:/|$)", path)
+                or re.search(r"(?:^|/)ml[a-z]-?\d{6,}", path) or host.startswith("articulo.mercadoli")
+                or (market and re.search(r"/(?:itm|ip|listing|p)/[^/]+", path))):
+            return "product"
+        if re.search(r"/(?:collections?|category|categories|categorias?|shop|tienda|catalog|catalogo)(?:/|$)|/c/[^/]+", path):
+            return "collection"
+    if re.search(r"(?:^|[/-])(?:vs|versus|compare|comparison|comparativa)(?:[/-]|$)", path):
+        return "comparison"
+    if re.search(r"/(?:pricing|precios|planes|plans)(?:/|$)", path):
+        return "pricing"
+    if editorial or host.split(".")[0] == "blog":
+        return "article"
+    return "home" if path == "/" else "page"
+
+
+def cited_page_types(rows: List[dict]) -> List[Tuple[str, int]]:
+    """Kinds of page the answers cite, each counted once per answer that cites one. Whether answers quote product
+    pages or articles for a question decides which page to fix."""
+    c: Counter = Counter()
+    for r in rows:
+        for kind in {page_type(s) for s in split_list(r.get("sources"))}:
+            c[kind] += 1
+    return c.most_common()
+
+
 def series_days(rows: List[dict]) -> int:
     dates = sorted(r["date"] for r in rows if r.get("date"))
     if not dates:
@@ -152,6 +200,10 @@ def format_summary(rows: List[dict], own_domains=()) -> str:
             lines.append(f"    brand accuracy: {s['accuracy']}")
     lines.append("\nMost cited sources (answers citing them):")
     lines += [f"  {n:>3}  {d}" for d, n in cited_sources(rows, own_domains)[:15]]
+    kinds = cited_page_types(rows)
+    if kinds:
+        lines.append("\nCited page types (answers citing one):")
+        lines += [f"  {n:>3}  {k}" for k, n in kinds]
     days = series_days(rows)
     if days < MIN_DAYS:
         lines.append(f"\nSeries spans {days} day(s): do not judge any change before day {MIN_DAYS}.")

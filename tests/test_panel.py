@@ -89,3 +89,36 @@ class Authority(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PageTypes(unittest.TestCase):
+    def test_page_type_reads_stores_and_leaves_docs_and_blogs_alone(self):
+        from geo_harness.panel import page_type
+        cases = {
+            "https://shop.example/products/trail-runner-2": "product",
+            "https://shop.example/es/products/zapatilla": "product",
+            "https://www.amazon.com/Trail/dp/B0C1234567": "product",
+            "https://articulo.mercadolibre.com.ar/MLA-1234567-zapatillas": "product",
+            "https://www.target.com/p/trail/-/A-1": "product",
+            "https://shop.example/collections/best-sellers": "collection",
+            "https://tienda.example/categoria/zapatillas": "collection",
+            "https://shop.example/collections/": "collection",
+            "https://shop.example/shop": "collection",
+            "https://example.com/docs/products/create": "article",
+            "https://example.com/blog/category/news": "article",
+            "https://help.example.com/en/collections/1-start": "article",
+            "https://newsletter.example/p/best-shoes": "page",
+            "https://acme.io/vs/zeta": "comparison",
+            "https://acme.io/pricing": "pricing",
+            "https://acme.io/": "home",
+            "acme.io/about": "page",
+        }
+        for url, kind in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(page_type(url), kind)
+
+    def test_cited_page_types_count_once_per_answer(self):
+        from geo_harness.panel import cited_page_types
+        rows = [{"sources": "https://a.com/products/x; https://b.com/products/y; https://c.com/blog/z"},
+                {"sources": "https://a.com/products/x"}, {"sources": ""}]
+        self.assertEqual(cited_page_types(rows), [("product", 2), ("article", 1)])

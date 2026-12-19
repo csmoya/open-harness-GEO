@@ -52,6 +52,20 @@ template faults that break many pages at once and that a browser never shows.
 | R19 | block | Every indexable page has exactly one `<title>`, different from the rest. A missing, repeated or shared meta description is advisory | A template that forgets the title field names every page the same. A missing description is milder: the search engine writes its own | [Google: title links](https://developers.google.com/search/docs/appearance/title-link), [snippets](https://developers.google.com/search/docs/appearance/snippet) |
 | R20 | block | On pages with `hreflang`: every alternate has a URL and a valid language code, one URL per language, the page lists itself, and each internal alternate is indexable and links back. A missing `x-default` is advisory. Pages without `hreflang` are not judged | Alternates that do not link back can be ignored, and a template that prints the tag for a translation that does not exist leaves it empty on every page | [Google: localized versions](https://developers.google.com/search/docs/specialty/international/localized-versions) |
 
+## Product pages (R21-R23)
+
+For shopping questions, answer engines cite product pages more and more, not only the articles about them. A product
+page with three generic lines, no price in its text and no specs gives an answer nothing to quote, so it quotes a
+competitor's page or a marketplace. The page keeps its job of selling and takes on the questions buyers used to read
+the blog for. These rules judge only product pages: paths under a prefix in `products`, and any indexable page whose
+JSON-LD declares a `Product` (or `ProductGroup`). A site without product pages passes them.
+
+| Id | Default | What it checks | Why | Source |
+|---|---|---|---|---|
+| R21 | block | The page declares a `Product` in JSON-LD with one offer that has a price (`price`, `lowPrice`, `highPrice` or a price specification) and its currency together, on the product or one of its variants (an offer given by `@id` is read where it is defined), and the price appears in the visible text with a currency sign or code before or after it. Products a related property points at (`mentions`, `isRelatedTo`, `isSimilarTo`...) are not the page's product | A price only in JSON-LD, an image, a script or hidden text (`hidden`, `display: none`, a class in `hidden_classes`) cannot be quoted, and answers repeat old prices from other pages. An offer elsewhere on the page, or price and currency split across two offers, does not count | [Google: product structured data](https://developers.google.com/search/docs/appearance/structured-data/product) |
+| R22 | warn | At least `min_specs` specs as text: table rows with a label and a value that both hold text (a header row of labels does not count), plus non-empty `<dd>` values. Commented-out HTML, scripts, templates and hidden elements do not count | An answer compares products by their attributes. "Made to last" cannot be compared; drop, weight, size and compatibility can | |
+| R23 | warn | At least `min_questions` buyer questions answered on the page: headings, `<summary>`, `<dt>` or buttons whose text ends in a question mark (an aria-hidden icon after it is ignored; the same question in a heading and its button counts once) | Fit, size, compatibility, care, shipping and returns are what a buyer asks an assistant before choosing. Answered on the product page, the page can be the source | |
+
 ## Publish gates (G1-G3)
 
 They stop a deploy that would ship less site than is already live.

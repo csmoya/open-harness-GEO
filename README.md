@@ -33,10 +33,11 @@ languages. This repo is the engine without the site: everything site-specific mo
 | Discovery files | R1-R8 | `robots.txt` with Content-Signal and Sitemap, `llms.txt` that disambiguates look-alike brands, `agents.md`, `auth.md`, AI catalog, MCP server card, Markdown mirror, a search index that is not stale |
 | Pages | R9-R15 | Snippet-eligible, real text (a visible h1, words of its own, alt), authorship that leads to a real author page, honest dates that match the sitemap, prose links into every guide, answer-first openings, an Organization with `sameAs` |
 | Templates | R16-R20 | JSON-LD that parses, one canonical per page and its own, no internal link to a 404, a distinct title on every page, hreflang that is complete and reciprocal |
+| Product pages | R21-R23 | One offer with price and currency, the price as visible text, specs as text, buyer questions answered on the page |
 | Publish gates | G1-G3 | Sitemap equals the pages on disk, no noindex in the sitemap, **no live page disappears** |
 | Content | T1, T2, C1 | Titles that contain the query, no two guides competing for one search, sub-question coverage per topic |
 | Live | `bots`, `profiles` | Answer-engine bots get the same page a browser gets; external profiles name the brand and link back |
-| Measurement | `panel`, `refresh` | An AI-answer panel with Wilson intervals and cited sources; content refreshes measured against a control group |
+| Measurement | `panel`, `refresh` | An AI-answer panel with Wilson intervals, cited sources and the type of page cited (product, category, article...); content refreshes measured against a control group |
 
 Each rule, its default level, its reason and its source (Google's documentation where there is one) is in
 [`docs/rules.md`](docs/rules.md). The config schema is in [`docs/config.md`](docs/config.md).
@@ -150,6 +151,14 @@ the fix is one shared block and not forty pages. R20 follows each hreflang alter
 Run these on the folder your build produces: on a copy made by crawling a sitemap, R18 also reports pages that are
 live but not listed there.
 
+**Product pages (R21-R23).** For shopping questions, answers increasingly cite the product page itself, not an
+article about it. So a product page now has two jobs: sell, and answer what buyers used to read the blog for. R21
+wants a `Product` with one offer carrying price and currency together, and the price in the visible text, because a
+price only in JSON-LD or a script cannot be quoted. R22 counts specs that are text: table rows with a label and a
+value, and `<dd>` values; three generic lines of copy count zero. R23 counts buyer questions answered on the page,
+in headings, FAQ summaries or accordion buttons. They judge pages under a `products` prefix and any page that
+declares a `Product`, so a site with no store passes them.
+
 **Publish gates (G1-G3).** G1 compares the sitemap with the indexable pages on disk in both directions. G2 catches
 `noindex` pages in the sitemap. G3 compares what is about to be published with an inventory of what is live today,
 read from a file or a URL. It does not trust the local sitemap, because the local tree is exactly what might be
@@ -174,7 +183,9 @@ Sites that block bots are reported as "not checkable", never as failed.
 **Panel.** `panel template` writes an empty CSV of prompts × engines × repetitions × variants (base, brand and
 personas) to fill by hand or with an agent. `panel summary` gives mention and citation rates per engine with 95%
 Wilson intervals, brand accuracy (correct, confused, invented) and the domains cited most, which is your list of
-places to earn a mention. It refuses to call a trend before the series spans 30 days. `panel authority` compares your
+places to earn a mention. It also counts the type of page cited (product, category, pricing, comparison, article),
+read from each URL: whether answers settle your questions with product pages or with articles says which page to
+fix first. It refuses to call a trend before the series spans 30 days. `panel authority` compares your
 authority score with the median of the category leaders, using whatever metric you pick as long as it is the same one
 every time.
 
@@ -237,12 +248,12 @@ geo_harness/
   site.py             the site on disk: one page per index.html
   rules.py            rule registry and runner
   report.py           text, Markdown and JSON dashboards
-  checks/             discovery (R1-R8), pages (R9-R16), head (R17, R19, R20), links (R18), publishing (G1-G3),
+  checks/             discovery (R1-R8), pages (R9-R16), head (R17, R19, R20), links (R18), products (R21-R23), publishing (G1-G3),
                       titles (T1), cannibalization (T2), coverage (C1)
   live/               http (the only network code), bots, profiles
   panel.py            AI answer panel: template, Wilson intervals, sources, authority gap
   refreshes.py        refreshes measured against a control group
-tests/                232 unittest tests on temporary fixtures; the network is always mocked
+tests/                254 unittest tests on temporary fixtures; the network is always mocked
 example/              Acme Notes: a fictional site, its geo.json and sample panel data
 docs/                 rules.md (every rule, level, reason, source) and config.md (the schema)
 ```

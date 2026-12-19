@@ -65,7 +65,7 @@ class Example(unittest.TestCase):
 
     def test_rules_lists_every_rule(self):
         code, out = cli("rules", "--config", str(EXAMPLE / "geo.json"))
-        self.assertEqual(len(out.strip().splitlines()), 26)
+        self.assertEqual(len(out.strip().splitlines()), 29)
 
 
 if __name__ == "__main__":

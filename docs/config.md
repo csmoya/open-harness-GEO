@@ -18,6 +18,7 @@ Relative paths inside the file are resolved from the file's own directory.
 | `author.page` | path or null | `null` | R11: every article must link to it, outside menus and footers |
 | `author.pages` | path prefix or null | `null` | R11 on a site with several authors: the section where author pages live (`/author/`). Use it instead of `name` and `page` |
 | `article_types` | list | `Article`, `BlogPosting`, `TechArticle`, `NewsArticle` | R11, R12, R13: which JSON-LD types count as an article |
+| `products` | list of `{prefix}` or of prefixes | `[]` | R21-R23: a page under a prefix is a product page (the prefix itself is the category index). Pages that declare a `Product` in JSON-LD are product pages anyway |
 
 ## Guides
 
@@ -53,6 +54,8 @@ Relative paths inside the file are resolved from the file's own directory.
 | R15 | `min_sameas` (`2`, blocks), `target_sameas` (`4`, advisory) |
 | R18 | `ignore` (`["/cdn-cgi/"]`): path prefixes that are not in the folder on purpose (an app, a proxy) |
 | G3 | `inventory` (`null`): file path or URL with the paths that are live today, one per line |
+| R22 | `min_specs` (`3`) |
+| R23 | `min_questions` (`1`) |
 | T1 | `max_length` (`60`) |
 | T2 | `block_at` (`0.45`), `warn_at` (`0.25`) |
 

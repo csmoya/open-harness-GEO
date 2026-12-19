@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
-from .checks import cannibalization, coverage, discovery, head, links, pages, publishing, titles
+from .checks import cannibalization, coverage, discovery, head, links, pages, products, publishing, titles
 from .config import NEW_PAGE_RULES
 from .core import Context, Issue, Rule
 
@@ -29,6 +29,9 @@ RULES: List[Rule] = [
     Rule("R18", "internal links lead to pages that exist", links.internal_links, "pages"),
     Rule("R19", "every page has its own title and description", head.titles_and_descriptions, "pages"),
     Rule("R20", "hreflang alternates are complete and reciprocal", head.hreflang, "pages"),
+    Rule("R21", "product pages state one offer and show the price as text", products.offer, "products"),
+    Rule("R22", "product pages show their specs as text", products.specs, "products"),
+    Rule("R23", "product pages answer buyer questions on the page", products.buyer_questions, "products"),
     Rule("G1", "sitemap lists exactly the indexable pages on disk", publishing.sitemap_matches_disk, "publish"),
     Rule("G2", "no sitemap page carries noindex", publishing.no_noindex_in_sitemap, "publish"),
     Rule("G3", "no live page disappears with this publish", publishing.no_page_disappears, "publish"),
