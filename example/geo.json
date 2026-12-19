@@ -53,7 +53,7 @@
     "prompts": [
       {"id": 1, "prompt": "Best note-taking app that stores notes as Markdown files"},
       {"id": 2, "prompt": "How do I get my notes out of a note app without losing links?"},
-      {"id": 3, "prompt": "Note app with end-to-end encryption that still works offline"},
+      {"id": 3, "expected_page": "/guides/encrypt-your-notes/", "prompt": "Note app with end-to-end encryption that still works offline"},
       {"id": 4, "prompt": "Alternatives to proprietary note apps"}
     ],
     "brand_prompts": [

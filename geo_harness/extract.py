@@ -48,7 +48,7 @@ class PageData:
 
     @property
     def indexable(self) -> bool:
-        return "noindex" not in self.robots_directives
+        return not re.search(r"\b(noindex|none)\b", self.robots_directives)
 
 
 @dataclass
@@ -121,7 +121,7 @@ class _Extractor(HTMLParser):
         self.stack.append(frame)
 
     def _collect_attributes(self, tag, a):
-        if "data-nosnippet" in a:
+        if tag in ("span", "div", "section") and "data-nosnippet" in a:
             self.d.has_data_nosnippet = True
         if tag == "meta" and a.get("name", "").lower() in ROBOTS_NAMES:
             self.d.robots.append(a.get("content", "").lower())

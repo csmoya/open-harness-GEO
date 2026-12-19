@@ -69,11 +69,10 @@ class Text(SiteCase, unittest.TestCase):
                        {"author": {"pages": "/author/"}})
         self.assertEqual([i.message.split()[0] for i in pages.text_content(ctx)], ["/author/"])
 
-    def test_many_pages_are_summarized(self):
+    def test_many_pages_are_retained(self):
         files = {f"p{i}/index.html": page(h1=None, body=WORDS) for i in range(8)}
         issues = pages.text_content(self.ctx(files))
-        self.assertEqual(len(issues), 6)
-        self.assertIn("3 more", issues[-1].message)
+        self.assertEqual({i.url for i in issues}, {f"/p{i}/" for i in range(8)})
 
 
 ADA = {"about/ada/index.html": author_page()}

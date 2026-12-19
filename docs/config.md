@@ -74,8 +74,8 @@ Default levels are listed in [`rules.md`](rules.md) and by `python3 -m geo_harne
 | Key | Meaning |
 |---|---|
 | `panel.engines` | Default engines for `panel template` |
-| `panel.prompts` | `[{id, prompt}]`, the category questions a buyer asks, without your brand |
-| `panel.brand_prompts` | `[{id, prompt}]`, questions about your brand, scored for accuracy |
+| `panel.prompts` | `[{id, prompt}]`, category questions. Optional `expected_page` sets the target path for `panel urls` |
+| `panel.brand_prompts` | `[{id, prompt}]`, brand questions, optionally with `expected_page` |
 | `panel.personas` | `{name: prefix}`, a sentence prepended to every prompt for that variant |
 | `panel.own_domains` | Excluded from the cited-sources ranking |
 

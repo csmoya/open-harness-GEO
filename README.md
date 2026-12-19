@@ -34,13 +34,28 @@ languages. This repo is the engine without the site: everything site-specific mo
 | Pages | R9-R15 | Snippet-eligible, real text (a visible h1, words of its own, alt), authorship that leads to a real author page, honest dates that match the sitemap, prose links into every guide, answer-first openings, an Organization with `sameAs` |
 | Templates | R16-R20 | JSON-LD that parses, one canonical per page and its own, no internal link to a 404, a distinct title on every page, hreflang that is complete and reciprocal |
 | Product pages | R21-R23 | One offer with price and currency, the price as visible text, specs as text, buyer questions answered on the page |
-| Publish gates | G1-G3 | Sitemap equals the pages on disk, no noindex in the sitemap, **no live page disappears** |
+| Publish gates | G1-G3 | Sitemap equals the pages on disk, no noindex in the sitemap, **no inventoried page disappears or becomes noindex** |
 | Content | T1, T2, C1 | Titles that contain the query, no two guides competing for one search, sub-question coverage per topic |
 | Live | `bots`, `profiles` | Answer-engine bots get the same page a browser gets; external profiles name the brand and link back |
-| Measurement | `panel`, `refresh` | An AI-answer panel with Wilson intervals, cited sources and the type of page cited (product, category, article...); content refreshes measured against a control group |
+| Measurement | `metrics`, `cohorts`, `panel`, `refresh` | An AI-answer panel with Wilson intervals, cited sources and the type of page cited (product, category, article...); content refreshes measured against a control group |
 
 Each rule, its default level, its reason and its source (Google's documentation where there is one) is in
 [`docs/rules.md`](docs/rules.md). The config schema is in [`docs/config.md`](docs/config.md).
+
+## Which page did the AI cite?
+
+In the fictional Acme Notes panel, five of twelve answers about encryption link to the site.
+All five link to a Markdown export guide. The expected encryption guide blocks snippets.
+Check the observed URLs and the local build together, then repeat the measurement after a fix.
+
+```bash
+python3 -m geo_harness panel urls example/panel-sample.csv --site example/site
+python3 -m geo_harness metrics bing-ai example/bing-ai.csv
+python3 -m geo_harness cohorts example/cohorts.csv --as-of 2026-12-16
+```
+
+[Measurement guide](docs/measurement.md) covers Search Console and Bing CSVs, source URLs,
+missing observations and publication cohorts. All examples use synthetic data.
 
 ## Quick start
 
@@ -51,7 +66,7 @@ git clone https://github.com/csmoya/stay-cited-by-ai-search && cd stay-cited-by-
 
 python3 -m geo_harness check example/site      # the dashboard: exits 1 if anything blocks
 python3 -m geo_harness rules                   # every rule and its level
-python3 -m unittest discover -s tests          # 232 tests, no network
+python3 -m unittest discover -s tests          # offline test suite
 ```
 
 The example is **Acme Notes**, a made-up note-taking app on `example.com` with five guides, each built to pass or
@@ -181,11 +196,11 @@ is `follow` or `nofollow` and cross-checks the profile list against the home pag
 Sites that block bots are reported as "not checkable", never as failed.
 
 **Panel.** `panel template` writes an empty CSV of prompts × engines × repetitions × variants (base, brand and
-personas) to fill by hand or with an agent. `panel summary` gives mention and citation rates per engine with 95%
+personas) to fill by hand or with an agent. `panel summary` gives mention and citation rates per date, engine and variant with 95%
 Wilson intervals, brand accuracy (correct, confused, invented) and the domains cited most, which is your list of
 places to earn a mention. It also counts the type of page cited (product, category, pricing, comparison, article),
 read from each URL: whether answers settle your questions with product pages or with articles says which page to
-fix first. It refuses to call a trend before the series spans 30 days. `panel authority` compares your
+fix first. Short series display a reminder. The panel does not test trends. `panel authority` compares your
 authority score with the median of the category leaders, using whatever metric you pick as long as it is the same one
 every time.
 
@@ -224,7 +239,7 @@ Most of these are things that went wrong first.
   labels, special structured data or "E-E-A-T" markup. Every page rule here traces back to something a search engine
   documents or to a failure I actually had. Everything else stayed out.
 - **Small panels lie.** With a couple dozen prompts, visibility in AI answers swings from week to week far more than
-  any change I made. The panel reports intervals and will not call a trend before day 30. In the first baseline most
+  any change I made. The panel reports intervals and flags series shorter than 30 days. In the first baseline most
   engines confused the brand with a similarly named site, which is why R2 makes `llms.txt` say what the site is not.
 - **A check that skips what it cannot read passes it.** An article whose JSON-LD had a stray line break parsed to
   nothing, so the authorship and date rules saw no article and said ok. The same happened with an empty page under a
@@ -241,7 +256,7 @@ Most of these are things that went wrong first.
 
 ```text
 geo_harness/
-  cli.py              commands: check, inventory, rules, bots, profiles, panel, refresh
+  cli.py              commands: check, inventory, rules, bots, profiles, panel, refresh, metrics, cohorts
   config.py           geo.json defaults, merge and validation
   extract.py          one-pass HTML extraction (stdlib HTMLParser)
   urls.py             one path per page, however its URL is written
@@ -253,7 +268,9 @@ geo_harness/
   live/               http (the only network code), bots, profiles
   panel.py            AI answer panel: template, Wilson intervals, sources, authority gap
   refreshes.py        refreshes measured against a control group
-tests/                254 unittest tests on temporary fixtures; the network is always mocked
+  exports.py          page and daily search exports
+  cohorts.py          age-matched publication weeks
+tests/                unittest tests on temporary fixtures; the network is always mocked
 example/              Acme Notes: a fictional site, its geo.json and sample panel data
 docs/                 rules.md (every rule, level, reason, source) and config.md (the schema)
 ```

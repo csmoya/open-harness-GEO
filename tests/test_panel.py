@@ -57,7 +57,7 @@ class Summary(unittest.TestCase):
         self.assertEqual(out[("b", "base")]["cites"], 1)
 
     def test_answered_drops_blank_rows(self):
-        self.assertEqual(len(panel.answered([row(), row(mentions="")])), 1)
+        self.assertEqual(len(panel.answered([row(), row(mentions="", cites="")])), 1)
 
     def test_sources_counted_once_per_answer_and_own_domain_excluded(self):
         rows = [row(sources="https://www.wiki.test/a;https://wiki.test/b;https://example.com/x"),

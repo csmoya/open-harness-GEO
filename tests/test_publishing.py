@@ -55,9 +55,11 @@ class NoPageDisappears(SiteCase, unittest.TestCase):
         issues = publishing.no_page_disappears(self.ctx(files, self.cfg("live.txt")))
         self.assertEqual([i.message for i in issues], ["would 404: /b/"])
 
-    def test_noindex_page_still_exists(self):
+    def test_inventory_loses_indexable_page(self):
         files = {"index.html": page(), "a/index.html": page(robots="noindex"), "live.txt": "/\n/a/\n"}
-        self.assertEqual(publishing.no_page_disappears(self.ctx(files, self.cfg("live.txt"))), [])
+        issues = publishing.no_page_disappears(self.ctx(files, self.cfg("live.txt")))
+        self.assertIn("noindex", issues[0].message)
+        self.assertEqual(issues[0].url, "/a/")
 
     def test_inventory_from_url_uses_fetcher(self):
         seen = []

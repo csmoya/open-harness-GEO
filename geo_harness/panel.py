@@ -24,6 +24,8 @@ from collections import Counter
 from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from .urls import site_path
+
 COLUMNS = ["date", "engine", "prompt_id", "variant", "repetition", "prompt", "mentions", "cites",
            "brands", "sources", "accuracy", "notes"]
 MIN_DAYS = 30
@@ -82,22 +84,35 @@ def _prompts(cfg: dict, variant: str) -> List[Tuple[str, str]]:
 
 
 def answered(rows: Iterable[dict]) -> List[dict]:
-    return [r for r in rows if r.get("mentions") in ("0", "1")]
+    complete = []
+    for line, r in enumerate(rows, 2):
+        for field in ("mentions", "cites"):
+            if r.get(field, "") not in ("", "0", "1"):
+                raise ValueError(f"row {line}: {field} must be 0, 1 or blank")
+        if r.get("mentions") or r.get("cites"):
+            if not all(r.get(k) for k in ("date", "engine", "variant")):
+                raise ValueError(f"row {line}: missing date, engine or variant")
+            datetime.date.fromisoformat(r["date"])
+            complete.append(r)
+    return complete
 
 
-def summary(rows: List[dict]) -> List[dict]:
+def summary(rows: List[dict], by_date=False) -> List[dict]:
     """Per (engine, variant): n, mention and citation rates with intervals, top brands and sources, accuracy."""
-    groups: Dict[Tuple[str, str], List[dict]] = {}
+    groups = {}
     for r in rows:
-        groups.setdefault((r["engine"], r["variant"]), []).append(r)
+        groups.setdefault((r["date"] if by_date else "", r["engine"], r["variant"]), []).append(r)
     out = []
-    for (engine, variant), rs in sorted(groups.items()):
+    for (day, engine, variant), rs in sorted(groups.items()):
         n = len(rs)
+        nm = sum(r.get("mentions") in ("0", "1") for r in rs)
+        nc = sum(r.get("cites") in ("0", "1") for r in rs)
         mentions = sum(r.get("mentions") == "1" for r in rs)
         cites = sum(r.get("cites") == "1" for r in rs)
         out.append({
             "engine": engine, "variant": variant, "n": n, "mentions": mentions, "cites": cites,
-            "ci_mentions": wilson(mentions, n), "ci_cites": wilson(cites, n),
+            "date": day, "n_mentions": nm, "n_cites": nc,
+            "ci_mentions": wilson(mentions, nm), "ci_cites": wilson(cites, nc),
             "brands": Counter(b for r in rs for b in split_list(r.get("brands"))).most_common(8),
             "accuracy": dict(Counter(r["accuracy"] for r in rs if r.get("accuracy"))),
         })
@@ -185,17 +200,33 @@ def authority_gap(rows: List[dict]) -> Optional[dict]:
 
 
 def read_csv(path) -> List[dict]:
-    with open(path, encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f))
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f, strict=True)
+        aliases = {"fecha": "date", "motor": "engine", "variante": "variant", "repeticion": "repetition",
+                   "menciona": "mentions", "cita": "cites", "marcas": "brands", "fuentes": "sources",
+                   "exactitud": "accuracy", "notas": "notes"}
+        if reader.fieldnames:
+            reader.fieldnames = [aliases.get(k, k) for k in reader.fieldnames]
+        if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError("duplicate panel headers")
+        rows = list(reader)
+        if any(None in r or None in r.values() for r in rows):
+            raise ValueError("wrong number of CSV columns")
+        return rows
 
 
 def format_summary(rows: List[dict], own_domains=()) -> str:
+    def rate(s, field):
+        n = s["n_" + field]
+        if not n:
+            return f"{field} unobserved"
+        lo, hi = s["ci_" + field]
+        return f"{field} {s[field]}/{n} (95% CI {lo:.0%}-{hi:.0%})"
+
     lines = []
-    for s in summary(rows):
-        lo, hi = s["ci_mentions"]
-        clo, chi = s["ci_cites"]
-        lines.append(f"{s['engine']:<12}{s['variant']:<10} n={s['n']:<3} mentions {s['mentions']}/{s['n']} "
-                     f"(95% CI {lo:.0%}-{hi:.0%})  cites {s['cites']}/{s['n']} (95% CI {clo:.0%}-{chi:.0%})")
+    for s in summary(rows, by_date=True):
+        lines.append(f"{s['date']} {s['engine']:<12}{s['variant']:<10} n={s['n']:<3} "
+                     f"{rate(s, 'mentions')}  {rate(s, 'cites')}")
         if s["accuracy"]:
             lines.append(f"    brand accuracy: {s['accuracy']}")
     lines.append("\nMost cited sources (answers citing them):")
@@ -208,3 +239,56 @@ def format_summary(rows: List[dict], own_domains=()) -> str:
     if days < MIN_DAYS:
         lines.append(f"\nSeries spans {days} day(s): do not judge any change before day {MIN_DAYS}.")
     return "\n".join(lines)
+
+
+def url_report(rows, cfg, site_url, results=(), site=None):
+    """Observed source URLs by date and prompt. A repeated link counts once per answer."""
+    expected = {}
+    for family in ("prompts", "brand_prompts"):
+        for prompt in cfg[family]:
+            if prompt.get("expected_page"):
+                expected[(family, str(prompt["id"]))] = prompt["expected_page"]
+    domains = {domain(d) for d in cfg["own_domains"]} | {domain(site_url)}
+    groups = {}
+    seen = set()
+    for r in rows:
+        key = (r["date"], r["engine"], r["variant"], r["prompt_id"])
+        if not all(key) or not r["repetition"]:
+            raise ValueError("urls requires date, engine, variant, prompt_id and repetition")
+        datetime.date.fromisoformat(r["date"])
+        identity = key + (r["repetition"],)
+        if identity in seen:
+            raise ValueError(f"duplicate observation: {identity}")
+        seen.add(identity)
+        groups.setdefault(key, []).append(r)
+
+    output = []
+    for key, answers in sorted(groups.items()):
+        day, engine, variant, pid = key
+        family = "brand_prompts" if variant.split("-")[0] in ("brand", "marca") else "prompts"
+        target = expected.get((family, pid))
+        path = site_path(target, site_url) if target else None
+        if target and not path:
+            raise ValueError(f"expected_page must belong to this site: {target}")
+        sources = Counter()
+        matches = linked = reviewed = 0
+        for row in answers:
+            urls = {s.strip() for s in row.get("sources", "").split(";") if s.strip()}
+            if not urls:
+                continue
+            reviewed += 1
+            sources.update(urls)
+            linked += any(domain(u) in domains for u in urls)
+            if path:
+                matches += any(urlsplit(u).hostname and site_path(u, site_url) == path for u in urls)
+        findings = [{"rule": result.rule.id, "message": issue.message, "advisory": issue.advisory}
+                    for result in results for issue in result.issues if path and issue.url == path]
+        target_state = None
+        if site is not None and path:
+            page = site.pages.get(path)
+            target_state = "missing" if page is None else ("indexable" if page.indexable else "noindex")
+        output.append(dict(date=day, engine=engine, variant=variant, prompt_id=pid,
+                           answers=len(answers), answers_with_sources=reviewed, own_links=linked,
+                           expected_page=path, target_state=target_state, expected_hits=matches if path else None,
+                           sources=dict(sorted(sources.items())), findings=findings))
+    return output

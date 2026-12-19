@@ -11,14 +11,12 @@ Workflow:
   check PAGE...   exit 1 if a page is frozen (a control, or refreshed too recently to measure)
   measure         compare impressions of each refreshed page with the median of its controls
 
-Exports are search-console style CSVs: page, clicks, impressions, ctr, position (first five columns).
+Exports are search-console style CSVs: page, clicks, impressions and optionally CTR and position.
 The log is append-only JSON lines.
 """
 from __future__ import annotations
 
-import csv
 import datetime as dt
-import io
 import json
 import statistics
 from pathlib import Path
@@ -26,20 +24,11 @@ from typing import Dict, List, Optional
 
 from .extract import words
 from .site import Site
-from .urls import site_path
+from .exports import read_metrics
 
 
 def read_export(path, site_url: str) -> Dict[str, dict]:
-    """{path: {clicks, impressions, position}} from a CSV export."""
-    text = Path(path).read_text(encoding="utf-8-sig")
-    out = {}
-    for row in list(csv.reader(io.StringIO(text)))[1:]:
-        if len(row) < 5:
-            continue
-        num = lambda s: float(s.replace("%", "").replace(",", ".") or 0)  # noqa: E731
-        url = site_path(row[0], site_url) or row[0]
-        out[url] = {"clicks": num(row[1]), "impressions": num(row[2]), "position": num(row[4])}
-    return out
+    return read_metrics(path, "pages", site_url)
 
 
 class RefreshLog:
@@ -92,7 +81,8 @@ class RefreshLog:
         """Pages of the same section, not involved in another refresh, with the closest baseline impressions."""
         section = "/" + page.strip("/").split("/")[0] + "/"
         busy = set(self.frozen()) | set(self.refreshes()) | {page}
-        pool = [u for u in self.site.indexable if u.startswith(section) and u != section and u not in busy]
+        pool = [u for u in self.site.indexable if u.startswith(section) and u != section and u not in busy
+                and baseline.get(u, {}).get("impressions", 0) > 0]
         imp = lambda u: baseline.get(u, {}).get("impressions", 0)  # noqa: E731
         target = imp(page)
         return sorted(pool, key=lambda u: (abs(imp(u) - target), u))[:n]
@@ -101,6 +91,8 @@ class RefreshLog:
     def register(self, page: str, what: str, baseline: Dict[str, dict], n_controls: int = 2) -> dict:
         if page in self.frozen():
             raise ValueError(f"{page} cannot be refreshed now: {self.frozen()[page]}")
+        if page not in baseline:
+            raise ValueError(f"{page} missing from baseline")
         controls = self.pick_controls(page, baseline, n_controls)
         return self._append({"op": "register", "page": page, "date": self.today.isoformat(), "what": what,
                              "words_before": self.word_count(page), "controls": controls,
@@ -126,12 +118,16 @@ class RefreshLog:
 
         lines = []
         for r in self.refreshes().values():
+            pages = [r["page"]] + r["controls"]
+            missing = [u for u in pages if u not in before or u not in after]
+            if missing:
+                lines.append(f"{r['page']}: missing observations for {', '.join(missing)}; cannot measure")
+                continue
             own = change(r["page"])
             ctl = [c for c in (change(u) for u in r["controls"]) if c is not None]
             if own is None or not ctl:
                 lines.append(f"{r['page']}: no baseline impressions for the page or its controls; cannot measure")
                 continue
-            pages = [r["page"]] + r["controls"]
             thin = min(min(imp(before, u), imp(after, u)) for u in pages) < self.s["min_impressions"]
             diff = own - statistics.median(ctl)
             lines.append(f"{r['page']} ({r.get('kind', 'open')}): impressions {own:+.0%} vs {statistics.median(ctl):+.0%} "
